@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
+import { actingProgram } from "../../core/person.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
@@ -130,6 +131,7 @@ export async function handleSessionMethod(
       ...(p.attended !== undefined ? { attended: p.attended } : {}),
       ...(p.model !== undefined ? { model: p.model } : {}),
       ...(p.effort !== undefined ? { effort: p.effort } : {}),
+      ...(actingProgram(ctx.client) !== undefined ? { program: actingProgram(ctx.client) } : {}),
     });
     return { session: toSession(rec) };
   }
@@ -157,12 +159,12 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.rename") {
     const p = params as { sessionId: string; title: string };
-    return { session: toSession(opts.sessions.rename(p.sessionId, p.title)) };
+    return { session: toSession(opts.sessions.rename(p.sessionId, p.title, actingProgram(ctx.client))) };
   }
   if (method === "sessions.archive") {
     const p = params as { sessionId: string };
     const existing = deps.sessions.get(p.sessionId);
-    const session = opts.sessions.archive(p.sessionId);
+    const session = opts.sessions.archive(p.sessionId, actingProgram(ctx.client));
     const mcp = session.mcp;
     session.mcp = undefined;
     await Promise.allSettled([
@@ -174,14 +176,14 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.unarchive") {
     const p = params as { sessionId: string };
-    return { session: toSession(opts.sessions.unarchive(p.sessionId)) };
+    return { session: toSession(opts.sessions.unarchive(p.sessionId, actingProgram(ctx.client))) };
   }
   if (method === "sessions.delete") {
     const p = params as { sessionId: string };
     const existing = deps.sessions.get(p.sessionId);
     if (existing) await stopSessionHookWork(existing);
     const mcp = existing?.mcp;
-    const sessionId = opts.sessions.delete(p.sessionId);
+    const sessionId = opts.sessions.delete(p.sessionId, actingProgram(ctx.client));
     if (existing) existing.mcp = undefined;
     await Promise.allSettled([
       deps.outsideLauncher?.stopSession(p.sessionId) ?? Promise.resolve(),
@@ -318,7 +320,7 @@ export async function handleSessionMethod(
       if (p.mode === "plan") await stopSessionSettleJanitor(existing);
       else await waitSessionSettling(existing);
     }
-    const rec = opts.sessions.setMode(p.sessionId, p.mode);
+    const rec = opts.sessions.setMode(p.sessionId, p.mode, actingProgram(ctx.client));
     return { sessionId: rec.sessionId, mode: rec.mode };
   }
   if (method === "sessions.setModel") {
@@ -327,7 +329,7 @@ export async function handleSessionMethod(
     if (!modelResolves(deps, p.model, before.projectRoot)) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `model does not resolve: ${p.model}`);
     }
-    const rec = opts.sessions.setModel(p.sessionId, p.model, p.effort);
+    const rec = opts.sessions.setModel(p.sessionId, p.model, p.effort, actingProgram(ctx.client));
     return {
       sessionId: rec.sessionId,
       model: rec.model,

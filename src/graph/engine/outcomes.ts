@@ -117,13 +117,15 @@ export function finishInterrupted(
   releaseActiveLeaseSafe(rc);
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
   if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
+    const stoppedByProgram = rc.opts.stoppedByProgram?.();
+    const payload = { ...(reason ? { reason } : {}), ...(stoppedByProgram !== undefined ? { program: stoppedByProgram } : {}) };
     withLogWriteRetry("interrupt.close_tool_calls", () => closeOpenToolCalls(db, runId));
     withLogWriteRetry("finishRun.interrupted", () =>
       finishRun(
         db,
         runId,
         "run.interrupted",
-        reason ? { reason } : {},
+        payload,
         "interrupted",
         { parentId: parentEventId ?? null, actor: "kernel" },
       ),

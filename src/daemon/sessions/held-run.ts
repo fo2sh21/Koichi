@@ -82,7 +82,11 @@ function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, ar
   turn.settled = Promise.resolve().then(async () => {
     try {
       const manifest = buildDirectGraph({ id: runId, tool: call.tool, args: args as Record<string, unknown>, verify: { verifierKind: "effects_hash" } });
-      const outcome = await runGraph(deps.db, runId, manifest, { ...turn.execBase, signal: controller.signal });
+      const outcome = await runGraph(deps.db, runId, manifest, {
+        ...turn.execBase,
+        signal: controller.signal,
+        stoppedByProgram: () => turn.stoppedByProgram,
+      });
       settleTurn(deps, session, runId, outcome);
     } catch (e) {
       console.error(`approved call failed to run for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);

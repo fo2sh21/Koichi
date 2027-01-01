@@ -359,9 +359,15 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   };
 }
 
-export function logTurnEnded(deps: SessionDeps, session: SessionRecord, runId: string, status: string): void {
+export function logTurnEnded(deps: SessionDeps, session: SessionRecord, runId: string, status: string, program?: string): void {
   try {
-    appendEvent(deps.db, session.sessionId, "session.turn_ended", { runId, status }, { actor: "kernel" });
+    appendEvent(
+      deps.db,
+      session.sessionId,
+      "session.turn_ended",
+      { runId, status, ...(program !== undefined ? { program } : {}) },
+      { actor: "kernel" },
+    );
     if (deps.fanout.subscriberCount(session.sessionId) > 0) {
       appendEvent(deps.db, session.sessionId, "session.read", {}, { actor: "kernel" });
     }
@@ -414,7 +420,7 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   let failure: unknown;
   let failed = false;
   try {
-    logTurnEnded(deps, session, runId, outcome.status);
+    logTurnEnded(deps, session, runId, outcome.status, outcome.status === "interrupted" ? turn.stoppedByProgram : undefined);
   } catch (e) {
     failure = e;
     failed = true;
@@ -477,6 +483,7 @@ async function runTurn(
           }
         : {}),
       signal: turn.controller.signal,
+      stoppedByProgram: () => turn.stoppedByProgram,
       onDelta: (d) => {
         try {
           deps.fanout.publishDelta(session.sessionId, {
@@ -597,18 +604,24 @@ export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): P
   await Promise.race([Promise.allSettled(pending), new Promise((r) => setTimeout(r, timeoutMs))]);
 }
 
-export function interruptTurn(deps: SessionDeps, sessionId: string): void {
+export function interruptTurn(deps: SessionDeps, sessionId: string, program?: string): void {
   const session = requireSession(deps, sessionId);
   const turn = session.turn;
   if (!turn) {
     if (abortSessionSettleJanitor(session)) return;
     throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
   }
+  if (!turn.controller.signal.aborted && program !== undefined) turn.stoppedByProgram = program;
   turn.controller.abort();
   if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
-    endPausedRun(deps, turn.runId, { reason: "interrupted" }, "user");
+    endPausedRun(
+      deps,
+      turn.runId,
+      { reason: "interrupted", ...(turn.stoppedByProgram !== undefined ? { program: turn.stoppedByProgram } : {}) },
+      "user",
+    );
     try {
-      logTurnEnded(deps, session, turn.runId, "interrupted");
+      logTurnEnded(deps, session, turn.runId, "interrupted", turn.stoppedByProgram);
     } finally {
       session.turn = null;
     }

@@ -61,6 +61,7 @@ function resumeWaitingTurn(deps: SessionDeps, session: SessionRecord, askId: str
       const outcome = await resumeGraph(deps.db, turn.runId, {
         ...turn.execBase,
         signal: turn.controller.signal,
+        stoppedByProgram: () => turn.stoppedByProgram,
         ...resumeOpts,
       });
       settleTurn(deps, session, turn.runId, outcome);

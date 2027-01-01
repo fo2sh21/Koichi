@@ -188,6 +188,8 @@ export interface GraphExecutorOptions {
   /** Who wrote each piece of the prompt; an agent's pieces never become user rules. Absent means all human. */
   promptParts?: readonly PromptPart[];
   signal?: AbortSignal;
+  /** Connected program that stopped the active turn, if any. */
+  stoppedByProgram?: () => string | undefined;
   /** Waits between tries for the project lease under fewerStops. Absent means the built-in gaps. */
   leaseRetryGapsMs?: readonly number[];
   onDelta?: (delta: ModelDelta) => void;

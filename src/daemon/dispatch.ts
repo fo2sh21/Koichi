@@ -206,7 +206,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       }
       if (method === "turn.interrupt") {
         const p = params as { sessionId: string };
-        interruptTurn(deps, p.sessionId);
+        interruptTurn(deps, p.sessionId, actingProgram(ctx.client));
         return { sessionId: p.sessionId };
       }
       if (method === "turn.steer") {

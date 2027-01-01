@@ -62,6 +62,7 @@ export interface ActiveTurn {
   controller: AbortController;
   phase: "running" | "waiting" | "resuming";
   clientId?: string;
+  stoppedByProgram?: string;
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
   needsExecBase?: boolean;
@@ -112,6 +113,7 @@ export interface SessionCreate {
   model?: string;
   effort?: SessionRecord["effort"];
   attended?: boolean;
+  program?: string;
 }
 
 export interface SessionListQuery {
@@ -209,6 +211,7 @@ export class SessionStore implements SessionResolver {
         ...(init.model !== undefined ? { model: init.model } : {}),
         ...(init.effort !== undefined ? { effort: init.effort } : {}),
         ...(init.attended === false ? { attended: false } : {}),
+        ...(init.program !== undefined ? { program: init.program } : {}),
       },
       { actor: "user" },
     );
@@ -287,17 +290,17 @@ export class SessionStore implements SessionResolver {
     return n;
   }
 
-  private mutate(sessionId: string, kind: string, payload: Record<string, unknown>): SessionRecord {
+  private mutate(sessionId: string, kind: string, payload: Record<string, unknown>, program?: string): SessionRecord {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
-    appendEvent(this.db, sessionId, kind, payload, { actor: "user" });
+    appendEvent(this.db, sessionId, kind, { ...payload, ...(program !== undefined ? { program } : {}) }, { actor: "user" });
     const updated = this.refresh(rec);
     if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     return updated;
   }
 
-  rename(sessionId: string, title: string): SessionRecord {
-    return this.mutate(sessionId, "session.renamed", { title });
+  rename(sessionId: string, title: string, program?: string): SessionRecord {
+    return this.mutate(sessionId, "session.renamed", { title }, program);
   }
 
   markRead(sessionId: string, actor: "kernel" | "user"): SessionRecord {
@@ -319,33 +322,38 @@ export class SessionStore implements SessionResolver {
     this.refresh(rec);
   }
 
-  archive(sessionId: string): SessionRecord {
-    return this.mutate(sessionId, "session.archived", {});
+  archive(sessionId: string, program?: string): SessionRecord {
+    return this.mutate(sessionId, "session.archived", {}, program);
   }
 
-  unarchive(sessionId: string): SessionRecord {
-    return this.mutate(sessionId, "session.unarchived", {});
+  unarchive(sessionId: string, program?: string): SessionRecord {
+    return this.mutate(sessionId, "session.unarchived", {}, program);
   }
 
-  delete(sessionId: string): string {
+  delete(sessionId: string, program?: string): string {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-    appendEvent(this.db, sessionId, "session.deleted", {}, { actor: "user" });
+    appendEvent(this.db, sessionId, "session.deleted", { ...(program !== undefined ? { program } : {}) }, { actor: "user" });
     this.live.delete(sessionId);
     removeScratchDir(sessionId);
     return sessionId;
   }
 
-  setMode(sessionId: string, mode: SessionMode): SessionRecord {
-    return this.mutate(sessionId, "session.mode_changed", { mode });
+  setMode(sessionId: string, mode: SessionMode, program?: string): SessionRecord {
+    return this.mutate(sessionId, "session.mode_changed", { mode }, program);
   }
 
-  setModel(sessionId: string, model: string, effort?: SessionRecord["effort"]): SessionRecord {
-    return this.mutate(sessionId, "session.model_changed", {
-      model,
-      ...(effort !== undefined ? { effort } : {}),
-    });
+  setModel(sessionId: string, model: string, effort?: SessionRecord["effort"], program?: string): SessionRecord {
+    return this.mutate(
+      sessionId,
+      "session.model_changed",
+      {
+        model,
+        ...(effort !== undefined ? { effort } : {}),
+      },
+      program,
+    );
   }
 
   beginTurn(sessionId: string, opts?: { fileOp?: boolean }): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {

@@ -73,6 +73,7 @@ export async function handleFilesWrite(
         ...turn.execBase,
         ...(seenHash !== undefined && "abs" in checked ? { seedReadSet: { [checked.abs]: seenHash } } : {}),
         signal: controller.signal,
+        stoppedByProgram: () => turn.stoppedByProgram,
       });
     } catch (e) {
       if (session.turn?.runId === runId) {

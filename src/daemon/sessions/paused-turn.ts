@@ -36,7 +36,14 @@ function pauseCause(db: SessionDeps["db"], runId: string): { kind?: string; summ
 }
 
 export function releasePausedRun(deps: SessionDeps, turn: ActiveTurn, outcome: GraphRunOutcome): void {
-  if (turn.controller.signal.aborted) return endPausedRun(deps, turn.runId, { reason: "interrupted" }, "user");
+  if (turn.controller.signal.aborted) {
+    return endPausedRun(
+      deps,
+      turn.runId,
+      { reason: "interrupted", ...(turn.stoppedByProgram !== undefined ? { program: turn.stoppedByProgram } : {}) },
+      "user",
+    );
+  }
   const why = outcome.driftDetected ? "files-changed" : (outcome.pauseReason ?? "unknown");
   const cause = why === "provider_error" ? pauseCause(deps.db, turn.runId) : {};
   if (cause.kind !== undefined) {
