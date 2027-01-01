@@ -26,6 +26,7 @@ export { ALLOWED_LSP_METHODS, MAX_DIAGNOSTICS_PER_FILE, uriToAllowedFile, type A
 
 const DEFAULT_START_LIMIT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 500;
+const IDLE_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export interface LspClientOptions {
   readonly file: string;
@@ -87,6 +88,7 @@ export class LspClient {
       cwd,
       env: cleanLspEnv(this.rootReal, opts.env ?? process.env),
       startLimitMs: opts.startLimitMs ?? DEFAULT_START_LIMIT_MS,
+      idleOutputLimitBytes: IDLE_OUTPUT_LIMIT_BYTES,
       onOutput: (chunk) => this.handleOutput(chunk),
     });
     this.exited = this.proc.exited.then(() => {

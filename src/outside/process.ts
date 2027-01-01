@@ -10,8 +10,12 @@ const STOP_WAIT_MS = 5_000;
 const GRACEFUL_STOP_WAIT_MS = 2_000;
 const IDLE_LIMIT_BYTES = 8 * 1024 * 1024;
 const IDLE_LIMIT_WINDOW_MS = 60_000;
-const IDLE_LIMIT_REASON = "wrote more than 8 MB of output in a minute outside a call";
 const MAX_LIMIT = 2_147_483_647;
+
+function idleLimitReason(limitBytes: number): string {
+  const shown = limitBytes % (1024 * 1024) === 0 ? `${limitBytes / (1024 * 1024)} MB` : `${limitBytes} bytes`;
+  return `wrote more than ${shown} of output in a minute outside a call`;
+}
 
 function clampLimit(value: number): number {
   if (Number.isNaN(value)) return 0;
@@ -33,6 +37,8 @@ export interface ProcessSpec {
   startLimitMs: number;
   /** Records all descendants before a stop so ones left mid-chain can be stopped too. */
   trackDescendants?: boolean;
+  /** Output allowed in a minute outside a call before the process is stopped. */
+  idleOutputLimitBytes?: number;
   onOutput(chunk: Buffer): void;
 }
 
@@ -66,12 +72,17 @@ export class OutsideProcess {
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
   private readonly trackDescendants: boolean;
+  private readonly idleLimitBytes: number;
+  private readonly idleLimitReason: string;
   private code: number | null = null;
   private exitSeen = false;
 
   constructor(spec: ProcessSpec) {
     this.startedAt = Date.now();
     this.trackDescendants = spec.trackDescendants === true;
+    this.idleLimitBytes =
+      spec.idleOutputLimitBytes === undefined ? IDLE_LIMIT_BYTES : clampLimit(spec.idleOutputLimitBytes);
+    this.idleLimitReason = idleLimitReason(this.idleLimitBytes);
     this.child = spawn(spec.file, [...spec.args], {
       cwd: spec.cwd,
       env: spec.env,
@@ -120,7 +131,7 @@ export class OutsideProcess {
       if (this.watchers.size > 0) {
         for (const watcher of this.watchers) watcher.stdout(chunk.length);
       } else if (this.overIdleLimit(chunk.length)) {
-        void this.stop(IDLE_LIMIT_REASON);
+        void this.stop(this.idleLimitReason);
         return;
       }
       if (this.ended === null) spec.onOutput(chunk);
@@ -133,7 +144,7 @@ export class OutsideProcess {
       if (this.watchers.size > 0) {
         for (const watcher of this.watchers) watcher.stderr(chunk.length);
       } else if (this.overIdleLimit(chunk.length)) {
-        void this.stop(IDLE_LIMIT_REASON);
+        void this.stop(this.idleLimitReason);
       }
     });
     const startLimitMs = clampLimit(spec.startLimitMs);
@@ -266,7 +277,7 @@ export class OutsideProcess {
     while (this.idleWindow.length > 0 && now - this.idleWindow[0]!.at > IDLE_LIMIT_WINDOW_MS) {
       this.idleBytes -= this.idleWindow.shift()!.bytes;
     }
-    return this.idleBytes > IDLE_LIMIT_BYTES;
+    return this.idleBytes > this.idleLimitBytes;
   }
 
   stop(why: string): Promise<void> {
