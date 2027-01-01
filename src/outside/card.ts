@@ -474,7 +474,15 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     return false;
   };
   const nowOwner = item.layer === "user" ? "user" : "project";
-  const last = approvals.latest(item.kind, item.name, item.kind === "hook" ? nowOwner : undefined);
+  const last =
+    item.kind === "language-server"
+      ? seen
+        ? (approvals
+            .list()
+            .filter((a) => a.kind === item.kind && a.name === item.name && a.parts["root"] === seen.parts["root"])
+            .at(-1) ?? null)
+        : null
+      : approvals.latest(item.kind, item.name, item.kind === "hook" ? nowOwner : undefined);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
   const definedIn = shownDefinedIn(item.definedIn);
   const hiddenWarning = plainLine(

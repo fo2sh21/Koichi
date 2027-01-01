@@ -114,7 +114,7 @@ describe("language-server outside kind", () => {
     const cardA = itemCard(itemA, approvals, { projectRoot: rootA });
     const cardB = itemCard(itemB, approvals, { projectRoot: rootB });
     expect(cardA.state).toBe("approved");
-    expect(cardB.state).toBe("changed");
+    expect(cardB.state).toBe("new");
 
     const removed = handleOutsideMethod("outside.remove", { kind: "language-server", name: "tsgo" }, ctx, {
       approvals,
@@ -122,5 +122,24 @@ describe("language-server outside kind", () => {
     }) as { removed: number };
     expect(removed.removed).toBe(1);
     expect(itemCard(itemA, approvals, { projectRoot: rootA }).state).toBe("new");
+  });
+
+  test("card says changed when the program or arguments changed for the same root", () => {
+    const { rootA, state, prog } = makeDirs();
+    const approvals = new OutsideApprovals(state);
+    const item = makeItem("tsgo", rootA, prog, ["--stdio"]);
+    approvals.approve(item, inspectItem(item, { projectRoot: rootA }), {
+      clientId: "h1",
+      name: "owner",
+      kind: "human",
+      scopes: ["admin"],
+    });
+
+    const changedArgs = itemCard(makeItem("tsgo", rootA, prog, ["--stdio", "--extra"]), approvals, { projectRoot: rootA });
+    expect(changedArgs.state).toBe("changed");
+    expect(changedArgs.lines.some((l) => l.startsWith("Changed since your last yes:"))).toBe(true);
+
+    const changedProgram = itemCard(makeItem("tsgo", rootA, prog + ".other", ["--stdio"]), approvals, { projectRoot: rootA });
+    expect(changedProgram.state).toBe("changed");
   });
 });
