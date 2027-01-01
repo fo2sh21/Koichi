@@ -1,7 +1,7 @@
 {
   "plain": {
     "request": {
-      "sha256": "5b02deeae94c793d7b2354462e8fd50f0b9d12672cbce21b22e398a09ae8fbf1",
+      "sha256": "57a5bab0bd6acc5a7d17f73e62ee46639258494e8ace72d9ea48bd919abf31e0",
       "body": {
         "messages": [
           {
@@ -368,7 +368,7 @@
           },
           {
             "function": {
-              "description": "Run a command without a shell; outside writes and publish/push/send ask first.",
+              "description": "Run a command without a shell; outside writes and publish/push/send ask first. Stops after 600s, or 120s with no output; raise timeoutSeconds or stallSeconds if it needs longer.",
               "name": "run_cmd",
               "parameters": {
                 "additionalProperties": false,
@@ -577,8 +577,8 @@
       "steps": [
         {
           "strategy": "summarize",
-          "tokensBefore": 3642,
-          "tokensAfter": 3272,
+          "tokensBefore": 3675,
+          "tokensAfter": 3305,
           "seq": 20
         }
       ],
@@ -587,8 +587,8 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "5b02deeae94c793d7b2354462e8fd50f0b9d12672cbce21b22e398a09ae8fbf1",
-          "prefixRef": "8d8bd4aa2d1b76c757d2bd5a1bffafc95e7a67bbf2c47fff67e5b696ce0cf161",
+          "requestHash": "57a5bab0bd6acc5a7d17f73e62ee46639258494e8ace72d9ea48bd919abf31e0",
+          "prefixRef": "6a410fbc3db14afaf203283042a0b0cff5ea110f25c363595c8e1385c9231825",
           "purpose": "summary"
         }
       ],
@@ -685,12 +685,12 @@
           "steps": [
             {
               "strategy": "summarize",
-              "tokensBefore": 3642,
-              "tokensAfter": 3272,
+              "tokensBefore": 3675,
+              "tokensAfter": 3305,
               "seq": 20
             }
           ],
-          "tokens": 3272,
+          "tokens": 3305,
           "underTarget": false
         }
       ],
@@ -750,7 +750,7 @@
   },
   "cards": {
     "request": {
-      "sha256": "17bd793be91bac0d87f2e81f5faae8eaac5be674d942b453a9029cc81fc40606",
+      "sha256": "ac61a5f355689707e084f3d9cf6af2c9dc0634b11deab3f8ce4ca3e7f4d25d72",
       "body": {
         "messages": [
           {
@@ -1376,7 +1376,7 @@
           },
           {
             "function": {
-              "description": "Run a command without a shell; outside writes and publish/push/send ask first.",
+              "description": "Run a command without a shell; outside writes and publish/push/send ask first. Stops after 600s, or 120s with no output; raise timeoutSeconds or stallSeconds if it needs longer.",
               "name": "run_cmd",
               "parameters": {
                 "additionalProperties": false,
@@ -1606,8 +1606,8 @@
       "steps": [
         {
           "strategy": "summarize",
-          "tokensBefore": 5539,
-          "tokensAfter": 5341,
+          "tokensBefore": 5572,
+          "tokensAfter": 5374,
           "seq": 20
         }
       ],
@@ -1616,8 +1616,8 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "17bd793be91bac0d87f2e81f5faae8eaac5be674d942b453a9029cc81fc40606",
-          "prefixRef": "9ed4348bb2631b5dbcccb0b347ee6fe62d7a5c53f2741b96b1f4297f3197a05a",
+          "requestHash": "ac61a5f355689707e084f3d9cf6af2c9dc0634b11deab3f8ce4ca3e7f4d25d72",
+          "prefixRef": "9a5d30728832440a16baa84726056c03f836e3616292acf7a4b06d8c81478d5a",
           "purpose": "summary"
         }
       ],
@@ -1714,12 +1714,12 @@
           "steps": [
             {
               "strategy": "summarize",
-              "tokensBefore": 5539,
-              "tokensAfter": 5341,
+              "tokensBefore": 5572,
+              "tokensAfter": 5374,
               "seq": 20
             }
           ],
-          "tokens": 5341,
+          "tokens": 5374,
           "underTarget": false
         }
       ],

@@ -669,6 +669,8 @@ const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
   "subgraph.emitted",
   "skill.opened",
   "skill.hinted",
+  "hook.changed",
+  "hook.answered",
 ]);
 
 const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
@@ -762,6 +764,7 @@ function checkEventActorRules(kind: string, actor: Actor): void {
 function isPostTerminalAllowedKind(kind: string): boolean {
   return (
     kind === "unconfirmed_effect" ||
+    kind === "hook.changed" ||
     kind.startsWith("lease.") ||
     kind === "ask.resolved" ||
     kind === "context.compact" ||

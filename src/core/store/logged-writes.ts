@@ -7,6 +7,7 @@ import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "../checkpoi
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { restoreTool } from "../../tools/restore-tool.ts";
 import { listTreeFiles } from "./diff.ts";
+import { hookChangedWholeUnknown, parseHookChangedEvent, resolveHookChangedAbs } from "./hook-changes.ts";
 export interface LoggedWrite {
   abs: string;
   postSha256: string | null;
@@ -30,16 +31,18 @@ export function collectLoggedWrites(
   runIds: readonly string[],
   afterEventId: number,
   opts: { projectRoot: string; stateDir?: string; registry: ToolRegistry },
-): { writes: Map<string, LoggedWrite>; unknown: Set<string> } {
+): { writes: Map<string, LoggedWrite>; unknown: Set<string>; unknownAll?: boolean; unknownHook?: Set<string> } {
   const writes = new Map<string, LoggedWrite>();
   const unknown = new Set<string>();
+  const unknownHook = new Set<string>();
+  let unknownAll = false;
   if (runIds.length === 0) return { writes, unknown };
   const rootReal = rootRealOf(opts.projectRoot) ?? opts.projectRoot;
   const registry = opts.registry;
   const marks = placeholders(runIds.length);
   const rows = db
     .query(
-      `SELECT id, run_id, seq, actor, kind, payload FROM events WHERE run_id IN (${marks}) AND id > ? AND kind IN ('tool.result', 'rollback.completed', 'checkpoint.created') ORDER BY id ASC`,
+      `SELECT id, run_id, seq, actor, kind, payload FROM events WHERE run_id IN (${marks}) AND id > ? AND kind IN ('tool.result', 'rollback.completed', 'checkpoint.created', 'hook.changed') ORDER BY id ASC`,
     )
     .all(...runIds, afterEventId) as ScannedEvent[];
   const byRun = new Map<string, ScannedEvent[]>();
@@ -135,6 +138,27 @@ export function collectLoggedWrites(
       const key =
         typeof p.targetHash === "string" ? (p.targetHash as string) : hashCanonicalPath(realAbs);
       writes.set(key, { abs: realAbs, postSha256: output.postSha256 });
+    } else if (r.kind === "hook.changed") {
+      if (r.actor !== "kernel") continue;
+      const iv = intervals.get(r.run_id) ?? [];
+      if (isSeqRolledBack(r.seq, iv)) continue;
+      const parsed = parseHookChangedEvent(r, { stateDir: opts.stateDir });
+      if (!parsed) continue;
+      if (hookChangedWholeUnknown(parsed)) {
+        unknownAll = true;
+        continue;
+      }
+      for (const file of parsed.files) {
+        const abs = resolveHookChangedAbs(rootReal, file);
+        if (!abs) continue;
+        if (file.unknown === true) {
+          unknownHook.add(abs);
+          continue;
+        }
+        unknown.delete(abs);
+        unknownHook.delete(abs);
+        writes.set(file.absHash, { abs, postSha256: file.postSha256 });
+      }
     } else if (r.kind === "rollback.completed") {
       let q: { targetTreeRef?: unknown; restoredPathHashes?: unknown; restoredPosts?: unknown };
       try {
@@ -163,5 +187,10 @@ export function collectLoggedWrites(
       }
     }
   }
-  return { writes, unknown };
+  return {
+    writes,
+    unknown,
+    ...(unknownAll ? { unknownAll } : {}),
+    ...(unknownHook.size > 0 ? { unknownHook } : {}),
+  };
 }

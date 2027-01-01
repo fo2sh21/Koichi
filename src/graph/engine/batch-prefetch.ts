@@ -4,6 +4,7 @@ import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
 import { getTool } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { checkProposal, type BatchPlanEntry } from "./batch-plan.ts";
+import { hasActiveGuard } from "./hook-guard.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export interface PrefetchedRun {
@@ -33,6 +34,7 @@ export function startGroupPrefetch(
   const registry = rcRegistry(rc);
   const editPolicy = rc.opts.profile ? editPolicyOf(rc.opts.profile) : undefined;
   const started = new Map<number, PrefetchedRun>();
+  if (hasActiveGuard(rc)) return started;
   for (const i of indices) {
     const prop = proposals[i];
     if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) continue;

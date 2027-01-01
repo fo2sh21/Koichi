@@ -291,6 +291,39 @@ export function verifyCanonicalExistingChain(rootReal: string, targetLexical: st
   return { ok: true, canonicalTarget: res.canonicalTarget, existed: res.existed };
 }
 
+function expandExistingAncestor(targetAbs: string): string {
+  for (let cur = targetAbs; ; cur = dirname(cur)) {
+    try {
+      lstatSync(cur);
+      return realpath(cur) + targetAbs.slice(cur.length);
+    } catch {
+      if (dirname(cur) === cur) return targetAbs;
+    }
+  }
+}
+
+export function verifyRestorePathChain(
+  allRootReals: readonly string[],
+  targetAbs: string,
+): { ok: true; canonicalTarget: string; existed: boolean } | { ok: false; reason: string } {
+  const matchedRoot = allRootReals.find((r) => containedIn(r, targetAbs));
+  if (matchedRoot) return verifyCanonicalExistingChain(matchedRoot, targetAbs);
+  if (!isAbsolute(targetAbs)) return { ok: false, reason: "path is not absolute" };
+  const lexicalAbs = resolve(targetAbs);
+  const fsRootInput = parse(lexicalAbs).root;
+  if (!fsRootInput) return { ok: false, reason: "path escapes allowed root" };
+  const fsRootReal = rootRealOf(fsRootInput) ?? fsRootInput;
+  const relSegments = extractRelativeSegmentsForRoot(fsRootInput, fsRootReal, lexicalAbs);
+  if (!relSegments) return { ok: false, reason: "path escapes allowed root" };
+  const walked = walkRelativeSegmentsInRoot(fsRootReal, relSegments);
+  if (!walked.ok) return { ok: false, reason: walked.reason };
+  const comparedTarget = process.platform === "win32" ? expandExistingAncestor(lexicalAbs) : lexicalAbs;
+  if (hashCanonicalPath(walked.canonicalTarget) !== hashCanonicalPath(comparedTarget)) {
+    return { ok: false, reason: "canonical target changed" };
+  }
+  return { ok: true, canonicalTarget: walked.canonicalTarget, existed: walked.existed };
+}
+
 // Answers where the path points, never what it is: callers must still stat the result.
 export function resolveInRoot(projectRoot: string, p: string): ResolveInRoot {
   if (!isAbsolute(projectRoot)) return { status: "unreadable", detail: "project root must be absolute" };

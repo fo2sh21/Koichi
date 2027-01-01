@@ -55,7 +55,10 @@ import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
+import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify } from "./hooks-home.ts";
+import { openEngineLspForProject } from "./lsp-home.ts";
 import { closeIndexServices } from "../index/services.ts";
+import { closeLanguageServers } from "../index/lsp/manager.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
@@ -618,12 +621,28 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (setup.policyIgnored) console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`));
       let out;
       try {
-        out = await runWithMcpCleanup(setup.execOpts.mcp, (signal) =>
-          runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts),
-        );
+        out = await runWithHooksCleanup(setup.execOpts.hooks, async (hookSignal) => {
+          const outcome = await runWithMcpCleanup(setup.execOpts.mcp, (mcpSignal) => {
+            const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
+            return runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts);
+          });
+          if (!hookSignal?.aborted) {
+            await sendCliOutcomeNotify(setup.execOpts.hooks, {
+              runId,
+              projectRoot,
+              status: outcome.status,
+              pauseReason: outcome.pauseReason,
+              onWarning: (w) => console.error(sanitizeCliText(w)),
+              ...(hookSignal ? { signal: hookSignal } : {}),
+            });
+          }
+          return outcome;
+        }, { lsp: setup.execOpts.lsp });
       } finally {
         reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
+        reportHookWarnings(setup.execOpts.hooks, (w) => console.error(sanitizeCliText(w)));
         await setup.execOpts.guides?.close();
+        await closeHooks(setup.execOpts.hooks);
       }
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -672,54 +691,83 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const resumeReg = catalog.withMcp(resumeGuideReg, resumeMcp);
       const warnResumeMcp = (w: string): void => console.error(sanitizeCliText(w));
       reportMcpWarnings(resumeMcp, warnResumeMcp);
+      const resumeHooks = openEngineHooksForProject({
+        stateDir,
+        projectRoot,
+        onWarning: warnResumeMcp,
+      });
+      const resumeLsp = openEngineLspForProject({
+        stateDir,
+        projectRoot,
+        codeGraph: effectiveCodeGraph(op.codeGraph, op.codeMode),
+        onWarning: warnResumeMcp,
+      });
       const policy = loadProjectPolicy(stateDir, projectRoot, resumeGuideReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
       try {
-        res = await runWithMcpCleanup(resumeMcp, (signal) =>
-          resumeGraph(db, runId, {
-            mode: (getFlag("--mode") as "plan" | "build") ?? "build",
-            projectRoot,
-            outsideRootPolicy,
-            alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
-            stateDir,
-            harnessRoot,
-            skills: resumeSkills,
-            ...(resumeGuides ? { guides: resumeGuides } : {}),
-            ...(resumeMcp ? { mcp: resumeMcp } : {}),
-            ...(signal ? { signal } : {}),
-            attended: false,
-            approvePlan,
-            approveAmendment,
-            ackDrift,
-            ackRegistryChange,
-            rejectUnverified,
-            ...(notifyOnly ? { notifyOnly: true } : {}),
-            answer,
-            humanApprovalId,
-            denyAsk: hasFlag("--deny-ask"),
-            ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
-            ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
-            ...modelOpts,
-            ...(quota ? { quota } : {}),
-            ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
-            ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
-            ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-            ...(op.skills ? { skillChecks: op.skills } : {}),
-            ...resumeTools,
-            registry: resumeReg,
-            permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
-            budgetGrant: {
-              ...(grantSteps !== undefined ? { grantSteps } : {}),
-              ...(grantTokens !== undefined ? { grantTokens } : {}),
-              ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
+        res = await runWithHooksCleanup(resumeHooks, async (hookSignal) => {
+          const outcome = await runWithMcpCleanup(resumeMcp, (mcpSignal) => {
+            const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
+            return resumeGraph(db, runId, {
+              mode: (getFlag("--mode") as "plan" | "build") ?? "build",
+              projectRoot,
+              outsideRootPolicy,
+              alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+              stateDir,
+              harnessRoot,
+              skills: resumeSkills,
+              ...(resumeGuides ? { guides: resumeGuides } : {}),
+              ...(resumeMcp ? { mcp: resumeMcp } : {}),
+              ...(resumeHooks ? { hooks: resumeHooks } : {}),
+              ...(resumeLsp ? { lsp: resumeLsp } : {}),
+              ...(signal ? { signal } : {}),
+              attended: false,
+              approvePlan,
+              approveAmendment,
+              ackDrift,
+              ackRegistryChange,
+              rejectUnverified,
               ...(notifyOnly ? { notifyOnly: true } : {}),
-            },
-          }),
-        );
+              answer,
+              humanApprovalId,
+              denyAsk: hasFlag("--deny-ask"),
+              ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
+              ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
+              ...modelOpts,
+              ...(quota ? { quota } : {}),
+              ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+              ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
+              ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+              ...(op.skills ? { skillChecks: op.skills } : {}),
+              ...resumeTools,
+              registry: resumeReg,
+              permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
+              budgetGrant: {
+                ...(grantSteps !== undefined ? { grantSteps } : {}),
+                ...(grantTokens !== undefined ? { grantTokens } : {}),
+                ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
+                ...(notifyOnly ? { notifyOnly: true } : {}),
+              },
+            });
+          });
+          if (!hookSignal?.aborted) {
+            await sendCliOutcomeNotify(resumeHooks, {
+              runId,
+              projectRoot,
+              status: outcome.status,
+              pauseReason: outcome.pauseReason,
+              onWarning: warnResumeMcp,
+              ...(hookSignal ? { signal: hookSignal } : {}),
+            });
+          }
+          return outcome;
+        }, { lsp: resumeLsp });
       } finally {
         reportMcpWarnings(resumeMcp, warnResumeMcp);
+        reportHookWarnings(resumeHooks, warnResumeMcp);
         await resumeGuides?.close();
+        await closeHooks(resumeHooks);
       }
       return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };
     }
@@ -819,14 +867,37 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         tool,
         args: parsedArgs,
       });
-      const out = await runGraph(db, runId, manifest, {
-        mode,
-        projectRoot,
-        outsideRootPolicy,
-        alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+      const warnSlice = (w: string): void => console.error(sanitizeCliText(w));
+      const sliceHooks = openEngineHooksForProject({
         stateDir,
-        harnessRoot,
+        projectRoot,
+        onWarning: warnSlice,
       });
+      const sliceLsp = openEngineLspForProject({
+        stateDir,
+        projectRoot,
+        onWarning: warnSlice,
+      });
+      let out;
+      try {
+        out = await runWithHooksCleanup(sliceHooks, (signal) =>
+          runGraph(db, runId, manifest, {
+            mode,
+            projectRoot,
+            outsideRootPolicy,
+            alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+            stateDir,
+            harnessRoot,
+            ...(sliceHooks ? { hooks: sliceHooks } : {}),
+            ...(sliceLsp ? { lsp: sliceLsp } : {}),
+            ...(signal ? { signal } : {}),
+          }),
+          { lsp: sliceLsp },
+        );
+      } finally {
+        reportHookWarnings(sliceHooks, warnSlice);
+        await closeHooks(sliceHooks);
+      }
       return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
     }
 
@@ -859,6 +930,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     );
   } finally {
     await closeIndexServices().catch(() => undefined);
+    await closeLanguageServers().catch(() => undefined);
     db.close();
     if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
   }

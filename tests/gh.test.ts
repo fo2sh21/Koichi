@@ -38,6 +38,8 @@ beforeAll(() => {
   const ghScriptContent = [
     'if (process.argv.includes("--sleep")) {',
     "  setTimeout(() => {}, 10000);",
+    '} else if (process.argv.includes("--long")) {',
+    '  for (let i = 0; i < 20000; i++) console.log(i === 14000 ? "error: LATE_GH_FAILURE" : "plain log line ".repeat(6));',
     "} else {",
     '  const secret = ["ghp", "1234567890abcdefghijklmnop"].join("_");',
     "  process.stdout.write(JSON.stringify({",
@@ -228,5 +230,12 @@ describe("gh tool execution", () => {
     const res = (await ghTool.run({ args: ["pr", "list", "--sleep"], timeoutSeconds: 1 }, { projectRoot: root })) as GhResult;
     expect(res.exitCode).toBeNull();
     expect(res.timedOut).toBe(true);
+  });
+
+  test("an error past the first 1 MB is kept", async () => {
+    const res = (await ghTool.run({ args: ["pr", "list", "--long"] }, { projectRoot: root })) as GhResult;
+    expect(res.exitCode).toBe(0);
+    expect(res.truncated).toBe(true);
+    expect(res.output).toContain("error: LATE_GH_FAILURE");
   });
 });

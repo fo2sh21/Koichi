@@ -146,7 +146,7 @@ export function namedPath(text: string, projectRoot: string | undefined): NamedP
 }
 
 /** Every file below `root`, by relative path. A link is kept as the place it points to, which must be inside. */
-export function hashFolder(root: string): Record<string, string> {
+export function hashFolder(root: string, digestFile?: (file: string) => string): Record<string, string> {
   const base = realpathSync.native(root);
   const out: Record<string, string> = {};
   let files = 0;
@@ -169,7 +169,7 @@ export function hashFolder(root: string): Record<string, string> {
       else if (stat.isFile()) {
         bytes += stat.size;
         if (bytes > MAX_FOLDER_BYTES) throw new OutsideItemError("the folder is larger than 64 MB");
-        out[label] = hashFile(abs);
+        out[label] = digestFile ? digestFile(abs) : hashFile(abs);
       } else throw new OutsideItemError(`${label} is not a normal file`);
     }
   };

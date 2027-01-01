@@ -15,6 +15,8 @@ import { resolveCliLiveOptions } from "./cli-live.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { loadUserGuides, openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings } from "./mcp-home.ts";
+import { openEngineHooksForProject } from "./hooks-home.ts";
+import { openEngineLspForProject } from "./lsp-home.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
@@ -113,6 +115,18 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
     });
     const registry = input.catalog.withMcp(guideReg, mcp);
     reportMcpWarnings(mcp, warnMcp);
+    const hooks = openEngineHooksForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+      ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
+      onWarning: warnMcp,
+    });
+    const lsp = openEngineLspForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      onWarning: warnMcp,
+    });
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -123,6 +137,8 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       skills,
       ...(guides ? { guides } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(hooks ? { hooks } : {}),
+      ...(lsp ? { lsp } : {}),
       attended,
     };
   } else {
@@ -158,6 +174,19 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
     });
     const registry = input.catalog.withMcp(guideReg, mcp);
     reportMcpWarnings(mcp, warnMcp);
+    const hooks = openEngineHooksForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+      ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
+      onWarning: warnMcp,
+    });
+    const lsp = openEngineLspForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      ...(cgOpts.codeGraph ? { codeGraph: cgOpts.codeGraph } : {}),
+      onWarning: warnMcp,
+    });
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -175,6 +204,8 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       skills,
       ...(guides ? { guides } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(hooks ? { hooks } : {}),
+      ...(lsp ? { lsp } : {}),
       attended,
     };
   }

@@ -13,6 +13,7 @@ export interface ItemCard {
   readonly state: ItemState;
   /** What a yes to this card approves; missing when the item cannot start as it is. */
   readonly hash?: string;
+  readonly programDigest?: string;
   readonly lines: readonly string[];
   /** The full card was too large to show, so only a short refusal is given. */
   readonly tooLarge?: boolean;
@@ -38,7 +39,11 @@ const PROBLEM_TAILS = [
   " has no value",
   " has no exact version",
 ];
-const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path "];
+const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path ", "not covered "];
+const NAMED_PATH_WARNING = /^(variable|argument) (\S+) names (.*), which can change without a new question; list it under code to have it checked$/;
+const HOOK_SUMMARY_KEYS = new Set(["job", "on", "tools", "timeoutSeconds"]);
+const HOOK_DEFAULT_SECONDS: Readonly<Record<string, number>> = { notify: 10, bodyguard: 10, janitor: 30 };
+const SCRIPT_PREVIEW_LINES = 3;
 
 /** Outside text stays on its own line, and a hidden character is shown and never dropped: what is read is what runs. */
 export function plainLine(text: string): string {
@@ -128,7 +133,7 @@ function encodeForms(value: string): string[] {
   return [...forms].filter((form) => form.length > 0);
 }
 
-function secretLiterals(item: OutsideItem): Set<string> {
+function secretLiterals(item: OutsideItem, includeEnv = true): Set<string> {
   const literals = new Set<string>();
   const add = (value: string) => {
     for (const part of value.split(REFERENCE_PART)) {
@@ -148,7 +153,7 @@ function secretLiterals(item: OutsideItem): Set<string> {
       for (const [key, entry] of Object.entries(value)) walk(entry, underSecret || SECRET_SETTING.test(key));
     }
   };
-  for (const value of Object.values(item.env)) add(value);
+  if (includeEnv) for (const value of Object.values(item.env)) add(value);
   for (const value of Object.values(item.headers)) add(value);
   if (item.run.type === "http") {
     for (const value of urlSecretValues(item.run.url)) literals.add(value);
@@ -172,8 +177,8 @@ function shownDefinedIn(value: string): string {
   return plainLine(text);
 }
 
-function makeRedactor(item: OutsideItem): Redactor {
-  const literals = [...secretLiterals(item)];
+function makeRedactor(item: OutsideItem, includeEnv = true): Redactor {
+  const literals = [...secretLiterals(item, includeEnv)];
   const short = new Set(literals.filter((literal) => [...literal].length < 4));
   const longForms = new Set<string>();
   for (const literal of literals) {
@@ -234,7 +239,18 @@ function redactProblem(text: string, redactor: Redactor): string {
   return `${redactor.text(body).text}${projectTail}`;
 }
 
-function warningLine(warning: string, redactor: Redactor): string {
+function warningLine(warning: string, redactor: Redactor, hiddenVariables: ReadonlySet<string>): string {
+  const named = NAMED_PATH_WARNING.exec(warning);
+  if (named) {
+    const who = redactor.text(named[2]!).text;
+    const label = named[3]!;
+    const hidden =
+      named[1] === "variable"
+        ? hiddenVariables.has(named[2]!)
+        : redactor.text(label).hidden;
+    if (hidden) return `Warning: ${named[1]!} ${who} names a path hidden here, which can change without a new question; list it under code to have it checked`;
+    return `Warning: ${named[1]!} ${who} names ${label}, which can change without a new question; list it under code to have it checked`;
+  }
   const tail = warning.endsWith(WARNING_TAIL) ? WARNING_TAIL : "";
   const body = tail ? warning.slice(0, -WARNING_TAIL.length) : warning;
   return `Warning: ${redactProblem(body, redactor)}${tail}`;
@@ -302,7 +318,63 @@ function addressLine(raw: string, redactor: Redactor): Shown {
   return { text: `${protocol}//${credentials}${host}${pathname}${shownQuery}${shownHash}`, hidden };
 }
 
+function hookLines(item: OutsideItem, redactor: Redactor): CardLine[] {
+  if (item.kind !== "hook") return [];
+  const settings = item.settings;
+  const lines: CardLine[] = [];
+  const rawJob = settings["job"];
+  const job = typeof rawJob === "string" ? rawJob : undefined;
+  if (rawJob !== undefined) {
+    const shown = job !== undefined ? redactor.text(job) : redactor.text(settingJSON(rawJob, false, redactor));
+    lines.push({ text: `Job: ${shown.text}`, hidden: shown.hidden });
+  }
+  const rawOn = settings["on"];
+  const on = Array.isArray(rawOn) ? rawOn.filter((entry): entry is string => typeof entry === "string") : null;
+  let when: string | undefined;
+  if (job === "notify") when = (on && on.length > 0 ? on : ["settled", "failed", "question"]).join(", ");
+  else if (job === "janitor") when = (on && on.length > 0 ? on : ["edit"]).join(", ");
+  else if (job === "bodyguard") when = "before a tool call";
+  else if (job === "auto-approve") when = "before Koichi asks you about a tool call";
+  if (when !== undefined) {
+    const shown = redactor.text(when);
+    lines.push({ text: `When it runs: ${shown.text}`, hidden: shown.hidden });
+  }
+  if (job === "bodyguard" || job === "auto-approve") {
+    const rawTools = settings["tools"];
+    let tools = "every tool";
+    if (Array.isArray(rawTools)) tools = rawTools.length > 0 ? rawTools.map((entry) => (typeof entry === "string" ? entry : settingJSON(entry, false, redactor))).join(", ") : "no tools";
+    else if (rawTools !== undefined) tools = settingJSON(rawTools, false, redactor);
+    const shown = redactor.text(tools);
+    lines.push({ text: `Tools: ${shown.text}`, hidden: shown.hidden });
+  }
+  if (job === "auto-approve") {
+    lines.push({ text: "Time limit: the sandbox's own limit", hidden: false });
+  } else if (job === "notify" || job === "bodyguard" || job === "janitor") {
+    const rawTimeout = settings["timeoutSeconds"];
+    const seconds = typeof rawTimeout === "number" && Number.isFinite(rawTimeout) ? rawTimeout : HOOK_DEFAULT_SECONDS[job]!;
+    lines.push({ text: `Time limit: ${seconds} ${seconds === 1 ? "second" : "seconds"}`, hidden: false });
+  }
+  return lines;
+}
+
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
+  if (item.run.type === "script") {
+    const path = redactor.text(item.run.path);
+    const lines: CardLine[] = [{ text: `Script: ${path.text}`, hidden: path.hidden }];
+    if (seen?.scriptText) {
+      const all = seen.scriptText.split(/\r\n|\n|\r/);
+      if (all.length > 1 && all[all.length - 1] === "") all.pop();
+      for (const [index, line] of all.slice(0, SCRIPT_PREVIEW_LINES).entries()) {
+        const shown = redactor.text(line);
+        lines.push({ text: `Script line ${index + 1}: ${shown.text}`, hidden: shown.hidden });
+      }
+      if (all.length > SCRIPT_PREVIEW_LINES) {
+        const more = redactor.text(`Script has ${all.length} lines; read it all in ${item.run.path}`);
+        lines.push({ text: more.text, hidden: more.hidden });
+      }
+    }
+    return lines;
+  }
   if (item.run.type === "http") {
     const lines: CardLine[] = [];
     try {
@@ -345,12 +417,16 @@ function pinLine(pin: string, redactor: Redactor): Shown {
   return redactor.text(pin);
 }
 
-function changedPart(part: string, redactor: Redactor): string {
+function changedPart(part: string, redactor: Redactor, labelHidden: (label: string) => boolean): string {
   const cut = part.lastIndexOf(" ");
   if (cut < 0) return redactor.text(part).text;
   const name = part.slice(0, cut);
   const verb = part.slice(cut + 1);
   if (name === "command" || name === "address") return `${name} ${verb}`;
+  if (name.startsWith("not covered ")) {
+    const label = name.slice("not covered ".length);
+    return labelHidden(label) ? `not covered a path hidden here ${verb}` : `${name} ${verb}`;
+  }
   for (const prefix of PART_PREFIXES) {
     if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length)).text} ${verb}`;
   }
@@ -379,20 +455,73 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     problem = e instanceof Error ? e.message : String(e);
   }
   const redactor = makeRedactor(item);
-  const last = approvals.latest(item.kind, item.name);
+  const valueRedactor = makeRedactor(item, false);
+  const hiddenVariables = new Set<string>();
+  for (const [name, value] of Object.entries(item.env)) {
+    if (SECRET_SETTING.test(name) || valueRedactor.text(value).hidden) hiddenVariables.add(name);
+  }
+  const hiddenLabels = new Set<string>();
+  for (const warning of seen?.warnings ?? []) {
+    const named = NAMED_PATH_WARNING.exec(warning);
+    if (!named) continue;
+    const hidden = named[1] === "variable" ? hiddenVariables.has(named[2]!) : redactor.text(named[3]!).hidden;
+    if (hidden) hiddenLabels.add(named[3]!);
+  }
+  const labelHidden = (label: string): boolean => {
+    if (hiddenLabels.has(label) || valueRedactor.text(label).hidden) return true;
+    for (const [name, value] of Object.entries(item.env)) {
+      if (hiddenVariables.has(name) && (value.includes(label) || value.replaceAll("\\", "/").includes(label))) return true;
+    }
+    return false;
+  };
+  const nowOwner = item.layer === "user" ? "user" : "project";
+  const last =
+    item.kind === "language-server"
+      ? seen
+        ? (approvals
+            .list()
+            .filter((a) => a.kind === item.kind && a.name === item.name && a.parts["root"] === seen.parts["root"])
+            .at(-1) ?? null)
+        : null
+      : approvals.latest(item.kind, item.name, item.kind === "hook" ? nowOwner : undefined);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
   const definedIn = shownDefinedIn(item.definedIn);
   const hiddenWarning = plainLine(
     `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${definedIn} before you say yes`,
   );
-  const settings = Object.entries(item.settings).map(([name, value]) => {
-    return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
-  });
+  const settings = Object.entries(item.settings)
+    .filter(([name]) => !(item.kind === "hook" && HOOK_SUMMARY_KEYS.has(name)))
+    .map(([name, value]) => {
+      return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
+    });
+  const fromProject = item.settings["fromProject"] === true;
   const lines = [
     `${item.kind} ${redactor.text(item.name).text}`,
-    `Defined in: ${definedIn} (${item.layer === "user" ? "your own settings" : "this project"})`,
+    `Defined in: ${fromProject ? "node_modules/typescript" : definedIn} (${fromProject || item.layer !== "user" ? "this project" : "your own settings"})`,
   ];
-  for (const line of whatRuns(item, seen, redactor)) {
+  if (item.kind === "language-server") {
+    const program = typeof item.settings["program"] === "string" ? item.settings["program"] : "";
+    const root = typeof item.settings["root"] === "string" ? item.settings["root"] : "";
+    const rawArgs = Array.isArray(item.settings["arguments"]) ? item.settings["arguments"].filter((a): a is string => typeof a === "string") : [];
+    if (program) lines.push(`Program: ${redactor.text(program).text}`);
+    if (rawArgs.length > 0) lines.push(`Arguments: ${rawArgs.map((arg) => word(redactor.arg(arg).text)).join(" ")}`);
+    if (root) lines.push(`Project folder: ${redactor.text(root).text}`);
+    if (fromProject) lines.push("This program comes from the project, not from your own install. Koichi asks again if it changes.");
+    if (seen && last && state === "changed") {
+      const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor, labelHidden));
+      lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
+    }
+    if (problem) lines.push(`Cannot start: ${redactProblem(problem, redactor)}`);
+    lines.push("It may run this project's build scripts and use the network on its own.");
+    const rendered = lines.map(plainLine);
+    return {
+      state,
+      ...(seen ? { hash: seen.hash } : {}),
+      ...(seen && fromProject && seen.parts["program file"] !== undefined ? { programDigest: seen.parts["program file"] } : {}),
+      lines: rendered,
+    };
+  }
+  for (const line of [...hookLines(item, redactor), ...whatRuns(item, seen, redactor)]) {
     lines.push(line.text);
     if (line.hidden) lines.push(hiddenWarning);
   }
@@ -404,15 +533,14 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     lines.push(`Fixed to: ${shown.text}`);
     if (shown.hidden) lines.push(hiddenWarning);
   }
-  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor));
+  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor, hiddenVariables));
   if (seen?.dataFiles?.length) {
     const shown = seen.dataFiles.map((label) => redactor.text(label));
     lines.push(`Data files that may change without asking again: ${shown.map((s) => s.text).join(", ")}`);
     if (shown.some((s) => s.hidden)) lines.push(hiddenWarning);
   }
   if (seen && last && state === "changed") {
-    const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
-    const nowOwner = item.layer === "user" ? "user" : "project";
+    const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor, labelHidden));
     if (last.owner && last.owner !== nowOwner) changed.push("who defines it");
     lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }

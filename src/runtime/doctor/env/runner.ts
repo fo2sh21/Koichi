@@ -4,6 +4,7 @@ import type { SqlDb as Database } from "../../../core/sqlite.ts";
 import { sanitizeLine } from "../helpers.ts";
 import { collectRealEnvContext, userConfigPathFor } from "./context.ts";
 import { runDaemonChecks } from "./daemon.ts";
+import { runLspChecks } from "./lsp.ts";
 import { runSetupChecks } from "./setup.ts";
 import { runTerminalChecks } from "./terminal.ts";
 import type { EnvCheck, EnvContext } from "./types.ts";
@@ -15,7 +16,7 @@ export function harnessRootFor(url: string): string {
 }
 
 export async function runEnvChecks(ctx: EnvContext, opts: { probe: boolean }): Promise<EnvCheck[]> {
-  return [...(await runTerminalChecks(ctx, opts.probe)), ...runDaemonChecks(ctx), ...runSetupChecks(ctx)];
+  return [...(await runTerminalChecks(ctx, opts.probe)), ...runDaemonChecks(ctx), ...runSetupChecks(ctx), ...runLspChecks(ctx)];
 }
 
 export function envExitCode(checks: EnvCheck[]): number {

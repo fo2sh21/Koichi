@@ -3,6 +3,8 @@ import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApprov
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
+import { hookOutsideItemsForProject } from "../../runtime/hooks-home.ts";
+import { lspOutsideItemsForProject } from "../../runtime/lsp-home.ts";
 import { openAllowedTools } from "../../mcp/allowed.ts";
 import { NotAPersonError } from "../../outside/approvals.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
@@ -254,6 +256,8 @@ export async function respondApproval(
           ...skillOutsideItemsForProject(deps.stateDir, session.projectRoot),
           ...guideOutsideItemsForState(deps.stateDir),
           ...mcpOutsideItemsForState(deps.stateDir, session.projectRoot),
+          ...hookOutsideItemsForProject(deps.stateDir, session.projectRoot),
+          ...lspOutsideItemsForProject(deps.stateDir, session.projectRoot),
         ];
     const approved = approveOutsideItemFromClient({
       stateDir: deps.stateDir,

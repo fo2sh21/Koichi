@@ -5,6 +5,7 @@ import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { headerSecretParts, urlSecretValues } from "../outside/masked-values.ts";
+import { codeSettingError } from "../outside/env-paths.ts";
 import { envWithoutRoots, inspectItem } from "../outside/inspect.ts";
 import {
   OUTSIDE_ITEM_NAME,
@@ -125,7 +126,7 @@ export function parseMcpConfig(
     let typeGiven = false;
     let typeValue: unknown;
     for (const [field, value] of Object.entries(rawEntry)) {
-      if (field === "command" || field === "args" || field === "env" || field === "url" || field === "headers") {
+      if (field === "command" || field === "args" || field === "env" || field === "url" || field === "headers" || field === "code") {
         entry[field] = value;
         continue;
       }
@@ -160,6 +161,17 @@ export function parseMcpConfig(
     if (rawEntry["env"] !== undefined && !hasCommand) {
       errors.push(`${where}: env can only be used with a command`);
       continue;
+    }
+    if (rawEntry["code"] !== undefined) {
+      if (hasUrl) {
+        errors.push(`${where}: code can only be used with a command`);
+        continue;
+      }
+      const bad = codeSettingError(rawEntry["code"]);
+      if (bad) {
+        errors.push(`${where}: ${bad}`);
+        continue;
+      }
     }
     if (typeGiven) {
       const type = typeof typeValue === "string" ? typeValue.trim().toLowerCase() : undefined;

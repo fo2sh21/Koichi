@@ -18,7 +18,9 @@ import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, runWithInactivityTimeout, toolIdleBound } from "./guards.ts";
 import { recordToolReadSet } from "../../tools/read-set.ts";
+import { existsSync } from "node:fs";
 import { afterCodeGraphTool } from "./code-graph-hooks.ts";
+import { afterEditDiagnostics, beforeEditDiagnostics, reportLspFileChanges, type EditDiagnosticsSnapshot } from "./edit-diagnostics.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { ASK_USER_TOOL, maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
@@ -34,20 +36,25 @@ import { reviewCall } from "./dispatch-review.ts";
 import {
   guideOutsideOpenRequest,
   isResumingMcpServerCard,
+  isResumingOutsideCard,
   mcpOutsideOpenRequest,
   resolveOutsideOpenAsk,
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
+import { resolveHookAsk } from "./hook-ask.ts";
+import { runAutoApprove } from "./hook-answer.ts";
+import { runEditJanitors } from "./hook-janitor.ts";
 import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
 import { McpConnectionLost } from "../../mcp/types.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
+import { warnBeforeFailureStop } from "./failure-warning.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
 import {
-  diffPrePostTrees,
+  diffPrePostTreeChanges,
   diffWorkspaceAgainstCheckpoint,
   isForegroundRunCmdArgs,
   testCommandVerifier,
@@ -68,6 +75,7 @@ import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 import { makeScriptCaller, type ScriptCaller } from "../../codemode/caller.ts";
 import { applyLedgerRules } from "./ledger-gate.ts";
+import { hadLeaseWaitSince, lastEventSeq, runBodyguards } from "./hook-guard.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -162,7 +170,9 @@ export async function dispatchSingleTool(
   rc.singleUseOutsideHash = undefined;
   // R2: an answer to an MCP server card never answers the call itself; skills and guides behave as before.
   const isMcpServerResume = isResumingMcpServerCard(db, runId, outsideShownHashToUse, approvalToUse);
-  const callApprovalId = isMcpServerResume ? undefined : approvalToUse;
+  const isHookCardResume = opts.hooks !== undefined && isResumingOutsideCard(db, runId, "hook", outsideShownHashToUse, approvalToUse);
+  const isLspCardResume = opts.lsp !== undefined && isResumingOutsideCard(db, runId, "language-server", outsideShownHashToUse, approvalToUse);
+  const callApprovalId = isMcpServerResume || isHookCardResume || isLspCardResume ? undefined : approvalToUse;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
   const gateCheck = (): Verdict => toolsetError !== null
@@ -249,8 +259,29 @@ export async function dispatchSingleTool(
       }
     }
   }
+  if (opts.hooks && !verdict.outsideItem && verdict.verdict !== "deny") {
+    const hookAskVerdict = resolveHookAsk(rc, {
+      nodeId,
+      toolName,
+      ensureProposal,
+      ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
+      ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
+      ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
+    });
+    if (hookAskVerdict) verdict = hookAskVerdict;
+  }
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
+  if (opts.hooks && !verdict.outsideItem && verdict.verdict === "ask") {
+    verdict = await runAutoApprove(rc, verdict, {
+      nodeId,
+      toolName,
+      args: frozenArgs,
+      isMcp: calledDef?.mcp !== undefined,
+      proposalEventId,
+      isVerification: rc.desugared.nodes.get(nodeId)?.kind === "verify",
+    });
+  }
   if (!verdict.outsideItem) {
     verdict = await reviewCall(rc, verdict, {
       nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
@@ -335,6 +366,20 @@ export async function dispatchSingleTool(
       : nodeReversibility === "compensable"
         ? "compensable"
         : (verdict.reversibility ?? def.reversibility ?? "reversible");
+  if (opts.hooks) {
+    const guardBlocked = await runBodyguards(rc, {
+      nodeId,
+      toolName,
+      args: frozenArgs,
+      path: verdict.abs ?? null,
+      proposalEventId: ensureProposal(),
+      toolCallId,
+      isDeferred,
+      deferredProposalId,
+    });
+    if (guardBlocked) return guardBlocked;
+  }
+  const preLeaseSeq = opts.hooks && mustTakeLease(rc, def, verdict) ? lastEventSeq(rc) : -1;
   const leased = await ensureWorkspaceLease({
     rc,
     def,
@@ -362,6 +407,19 @@ export async function dispatchSingleTool(
     deferredProposalId,
     deferredResumeMeta,
   });
+  if (opts.hooks && (effectiveArgs !== frozenArgs || (preLeaseSeq >= 0 && hadLeaseWaitSince(rc, preLeaseSeq)))) {
+    const rechecked = await runBodyguards(rc, {
+      nodeId,
+      toolName,
+      args: effectiveArgs,
+      path: verdict.abs ?? null,
+      proposalEventId: ensureProposal(),
+      toolCallId,
+      isDeferred,
+      deferredProposalId,
+    });
+    if (rechecked) return rechecked;
+  }
 
   const appendApproval = (proposalId: number): LogEvent =>
     appendEvent(
@@ -403,6 +461,7 @@ export async function dispatchSingleTool(
   let output: unknown;
   let skillOpened: { name: string; hash: string; who: SkillOpenWho } | undefined;
   let authoredSnap: AuthoredWriteSnapshot | null = null;
+  let diagSnap: EditDiagnosticsSnapshot | null = null;
   let preExecManifestRef: string | null = null;
   const effectiveAllowedRoots = verdict.planCarve
     ? [verdict.planCarve]
@@ -488,6 +547,7 @@ export async function dispatchSingleTool(
       ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
       onWarning: warnAuthored,
     });
+    diagSnap = await beforeEditDiagnostics(rc, { nodeId, toolName, abs: verdict.abs, ensureProposal });
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) => {
       const toolSignal = AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]);
       const mcpCtx = buildMcpToolContext(rc, nodeId, def, toolSignal);
@@ -676,6 +736,7 @@ export async function dispatchSingleTool(
         earlyReturn: directFail,
       };
     }
+    if (!byScript) warnBeforeFailureStop(rc);
     if (!byScript && rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} failed calls in a row`)) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
@@ -708,6 +769,7 @@ export async function dispatchSingleTool(
       proposalId: proposalEventId,
     });
   }
+  output = await afterEditDiagnostics(rc, diagSnap, { nodeId, toolName, abs: verdict.abs, output, ensureProposal });
 
   const committed = commitToolResult({
     rc,
@@ -744,6 +806,16 @@ export async function dispatchSingleTool(
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   if (!byScript) proposeToolRules(rc, toolName, effectiveArgs, output, verdict.abs, verdict.effectiveEffectClass ?? def.effectClass, committed.external);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
+  if (opts.hooks) {
+    const janitorStopped = await runEditJanitors(rc, {
+      toolName,
+      verdictAbs: verdict.abs,
+      output,
+      allowedRoots: effectiveAllowedRoots,
+      approvedEventId: approvedEv.id,
+    });
+    if (janitorStopped) return janitorStopped;
+  }
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;
     const verifier = testCommandVerifier(toolName, frozenArgs, output, false);
@@ -772,10 +844,11 @@ export async function dispatchSingleTool(
     }
     if (toolName === "run_cmd" && isForegroundRunCmdArgs(frozenArgs)) {
       try {
-        const viaTrees =
+        const treeChanges =
           postTree === null
             ? null
-            : diffPrePostTrees({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+            : diffPrePostTreeChanges({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+        const viaTrees = treeChanges === null ? null : treeChanges.map((c) => c.abs);
         if (viaTrees !== null && viaTrees.length === 0) {
           recordNoChange(rc, nodeId, resEv.id, verdict.effectiveEffectClass ?? def.effectClass, {
             outsideWrite: verdict.classification?.outsideWrite,
@@ -783,14 +856,18 @@ export async function dispatchSingleTool(
             command: (frozenArgs as { command?: unknown }).command,
           });
         }
-        for (const abs of viaTrees ??
+        const changedAbs =
+          viaTrees ??
           diffWorkspaceAgainstCheckpoint({
             stateDir: opts.stateDir,
             manifestRef: preExecManifestRef,
             harnessRoot: opts.harnessRoot,
-          })) {
-          rc.modelWritten.add(abs);
-        }
+          });
+        for (const abs of changedAbs) rc.modelWritten.add(abs);
+        reportLspFileChanges(
+          rc,
+          treeChanges ?? changedAbs.map((abs) => ({ abs, type: existsSync(abs) ? ("changed" as const) : ("deleted" as const) })),
+        );
       } catch {}
     }
   }

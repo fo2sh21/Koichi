@@ -73,7 +73,7 @@ export function findExternalEdits(
   if (baseTree === null || baseEventId === null) return { baseTree: null, baseEventId: null, paths: [] };
   const changes = diffTrees(opts.stateDir, baseTree, opts.nowTree);
   if (changes.length === 0) return { baseTree, baseEventId, paths: [] };
-  const { writes, unknown } = collectLoggedWrites(db, opts.runIds, baseEventId, {
+  const { writes, unknown, unknownAll, unknownHook } = collectLoggedWrites(db, opts.runIds, baseEventId, {
     projectRoot: opts.projectRoot,
     stateDir: opts.stateDir,
     registry: opts.registry,
@@ -95,7 +95,15 @@ export function findExternalEdits(
       out.push(c.rel);
       continue;
     }
+    if (unknownHook?.has(abs)) {
+      out.push(c.rel);
+      continue;
+    }
     if (unknown.has(abs)) continue;
+    if (unknownAll) {
+      out.push(c.rel);
+      continue;
+    }
     if (c.after === null && disk !== null) continue;
     out.push(c.rel);
   }

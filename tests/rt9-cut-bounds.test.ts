@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fitJson, readBounded } from "../src/tools/read_file.ts";
-import { executeChain, RAW_OUTPUT_CAP, renderCapturedBounded, renderCapturedText } from "../src/tools/run_cmd/exec.ts";
+import { executeChain, RAW_OUTPUT_CAP, renderCapturedBounded } from "../src/tools/run_cmd/exec.ts";
 import { bgRingOutputText } from "../src/tools/run_cmd/bg-ring.ts";
 import { BG_RING_CAP, readBackground, startBackground, stopBackground } from "../src/tools/run_cmd/background.ts";
 
@@ -72,11 +72,9 @@ describe("A-04/A-05: cuts scrub secrets that straddle the boundary", () => {
       expect(hit.output.includes("SYNTHabc123")).toBe(false);
       const plain = await executeChain([{ file: process.execPath, args: ["-e", 'process.stdout.write("x".repeat(2 * 1024 * 1024))'] }], [], opts);
       expect(plain.truncated).toBe(true);
-      expect(plain.output).toBe("x".repeat(RAW_OUTPUT_CAP));
-      const euro = "€".repeat(400_000);
+      expect(plain.output).toMatch(/^x{400000} \[… \d+ chars not kept …\] x{400000} \[output was 2\.1 MB; [^\]]+\]$/);
       const multi = await executeChain([{ file: process.execPath, args: ["-e", `process.stdout.write("€".repeat(400000))`] }], [], opts);
-      const expected = renderCapturedText(Buffer.from(euro, "utf8").subarray(0, RAW_OUTPUT_CAP).toString("utf8"));
-      expect(multi.output).toBe(expected);
+      expect(multi.output).toMatch(/^€{133333} \[… \d+ chars not kept …\] €{133333} \[output was 1\.2 MB; [^\]]+\]$/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

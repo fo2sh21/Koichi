@@ -37,7 +37,9 @@ export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: 
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${p.checkpointId} is not in session ${p.sessionId}`);
   }
   const report: RewindReport = {};
-  if ((p.mode ?? "both") === "both") await runRewind(deps, p.sessionId, p.checkpointId, { mode: "files", report });
+  if ((p.mode ?? "both") === "both") {
+    await runRewind(deps, p.sessionId, p.checkpointId, { mode: "files", report });
+  }
   const rec = deps.sessions.create({
     projectRoot: src.projectRoot,
     mode: src.mode,

@@ -26,6 +26,7 @@ import { stageWriteTargets } from "./stage-write-targets.ts";
 import { runCmdWriteTargetDetails } from "./write-targets.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 import { foldCommandOutput, runRunCmd } from "./exec.ts";
+import { DEFAULT_STALL_SECONDS, DEFAULT_TIMEOUT_SECONDS, MAX_LIMIT_SECONDS } from "./limits.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
@@ -105,8 +106,8 @@ export const runCmdInputSchema = z.strictObject({
   tail: z.number().int().positive().max(65536).optional(),
   stopHandle: z.string().min(1).max(256).optional(),
   cwd: z.string().optional(),
-  timeoutSeconds: z.number().int().positive().max(3600).optional(),
-  stallSeconds: z.number().int().positive().max(3600).optional(),
+  timeoutSeconds: z.number().int().positive().max(MAX_LIMIT_SECONDS).optional(),
+  stallSeconds: z.number().int().positive().max(MAX_LIMIT_SECONDS).optional(),
 });
 
 export type RunCmdArgs = {
@@ -343,7 +344,7 @@ function checkRunCmd(
 export const runCmdTool: ToolDef = {
   name: "run_cmd",
   version: "1.0.0",
-  description: "Run a command without a shell; outside writes and publish/push/send ask first.",
+  description: `Run a command without a shell; outside writes and publish/push/send ask first. Stops after ${DEFAULT_TIMEOUT_SECONDS}s, or ${DEFAULT_STALL_SECONDS}s with no output; raise timeoutSeconds or stallSeconds if it needs longer.`,
   inputSchema: runCmdInputSchema,
   schemaVersion: 1,
   tier: "spawn",
@@ -394,7 +395,7 @@ export const runCmdTool: ToolDef = {
   resolve: (args, projectRoot, opts) => checkRunCmd(args, projectRoot, opts),
   maxRunMs: (args) => {
     const t = (args as Record<string, unknown> | null)?.["timeoutSeconds"];
-    return (typeof t === "number" ? t : 600) * 1000;
+    return (typeof t === "number" ? t : DEFAULT_TIMEOUT_SECONDS) * 1000;
   },
   run: (args, ctx) => {
     const rec = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;

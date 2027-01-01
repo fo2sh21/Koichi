@@ -31,7 +31,7 @@ Seven milestones are built, and the last digit counts them. The bigger half of t
 | Smart mode, where a second model reviews risky calls | Working, being extended |
 | Skills and guides | Working |
 | MCP servers on this computer and over HTTPS | Working |
-| Hooks and language servers | Next, not built yet |
+| Hooks and language servers | Working |
 | Teams of agents, custom workflows, many devices | Planned, not built yet |
 
 ## What works today
@@ -229,12 +229,11 @@ You describe the work and set the limits. A team of agents then does it across y
 
 None of that is built yet. The rough order:
 
-1. Hooks and language servers.
-2. Teams of agents that split work, run in parallel and check each other.
-3. An operating-system sandbox around commands.
-4. A research worker, and picking the right model for each job.
-5. Custom workflows you define and rerun, plus plugins.
-6. Learning from past runs, a desktop app, and oversight for many agents on many devices.
+1. Teams of agents that split work, run in parallel and check each other.
+2. An operating-system sandbox around commands.
+3. A research worker, and picking the right model for each job.
+4. Custom workflows you define and rerun, plus plugins.
+5. Learning from past runs, a desktop app, and oversight for many agents on many devices.
 
 `1.0.0` is for when that works.
 
@@ -304,6 +303,10 @@ Where skills come from, the limits, what the safety check does and does not prom
 Koichi can use tools from MCP servers that run on this computer or over HTTPS. Servers are listed in your config and approved once like other outside programs; an HTTPS server can sign in with `koichi mcp login <server>` and sign out with `koichi mcp logout <server>`. Everything a server sends is treated as data. Each call asks unless you allow that tool for the session or for good, and a changed tool asks again. `koichi mcp list`, `login`, `logout`, `allow`, `accept` and `forget` show and manage them, and none of those commands starts a server.
 
 Setup, login, commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet are in [docs/mcp.md](docs/mcp.md).
+
+## Hooks
+
+Hooks are small programs that run at set moments; the four jobs, examples, approval, modes and limits are in [docs/hooks.md](docs/hooks.md).
 
 ## Known limits
 

@@ -86,6 +86,20 @@ export function wasOutsideItemRefused(
     }
   } catch {}
   try {
+    const resolvedRows = db
+      .query(
+        `SELECT payload FROM events
+         WHERE kind = 'ask.resolved'
+           AND json_extract(payload, '$.denied') = 1
+           AND json_extract(payload, '$.refusedBy') = 'person'
+           AND (run_id = ?1 OR run_id = ?2 OR run_id IN (SELECT turn_run_id FROM proj_session_runs WHERE run_id = ?1))`,
+      )
+      .all(sessionId, runId) as { payload: string }[];
+    for (const row of resolvedRows) {
+      if (sameRef(parseOutsideItemRef(parseJson(row.payload)["outsideItem"]), kind, name, hash)) return true;
+    }
+  } catch {}
+  try {
     const heldRows = db
       .query(
         `SELECT e.id, e.payload FROM events e
@@ -108,7 +122,7 @@ export function wasOutsideItemRefused(
   return false;
 }
 
-function alreadyWarnedAuto(db: Database, sessionId: string, runId: string, kind: OutsideKind, name: string, hash: string): boolean {
+export function alreadyWarnedOutsideItem(db: Database, sessionId: string, runId: string, kind: OutsideKind, name: string, hash: string): boolean {
   try {
     const rows = db
       .query(
@@ -235,14 +249,22 @@ export function isHeldMcpServerApproval(db: Database, approvalId: string | undef
   }
 }
 
-/** True when resuming from an MCP server card (direct pause or `heldReplay`), so its approval never answers the call. */
-export function isResumingMcpServerCard(
+export function isResumingOutsideCard(
   db: Database,
   runId: string,
+  kind: OutsideKind,
   outsideShownHash: string | undefined,
   approvalId: string | undefined,
 ): boolean {
-  if (isHeldMcpServerApproval(db, approvalId)) return true;
+  const heldId = parseHeldApprovalId(approvalId);
+  if (heldId !== undefined) {
+    try {
+      const row = db
+        .query("SELECT json_extract(payload, '$.outsideItem') AS outsideItem FROM events WHERE id = ? AND kind = 'action.held'")
+        .get(heldId) as { outsideItem: string | null } | null;
+      if (row?.outsideItem && parseOutsideItemRef(parseJson(row.outsideItem))?.kind === kind) return true;
+    } catch {}
+  }
   if (outsideShownHash === undefined) return false;
   try {
     const row = db
@@ -250,10 +272,20 @@ export function isResumingMcpServerCard(
       .get(runId) as { outsideItem: string | null } | null;
     if (!row?.outsideItem) return false;
     const ref = parseOutsideItemRef(parseJson(row.outsideItem));
-    return ref?.kind === "mcp-server" && ref.hash === outsideShownHash;
+    return ref?.kind === kind && ref.hash === outsideShownHash;
   } catch {
     return false;
   }
+}
+
+/** True when resuming from an MCP server card (direct pause or `heldReplay`), so its approval never answers the call. */
+export function isResumingMcpServerCard(
+  db: Database,
+  runId: string,
+  outsideShownHash: string | undefined,
+  approvalId: string | undefined,
+): boolean {
+  return isResumingOutsideCard(db, runId, "mcp-server", outsideShownHash, approvalId);
 }
 
 /** Builds an OutsideOpenRequest for an unapproved MCP server needed by a bridge search or server tool call. */
@@ -313,7 +345,7 @@ export function resolveOutsideOpenAsk(
   const ref: OutsideItemRef = { kind: req.kind, name: req.name, hash: card.hash };
 
   if (rc.desugared.tier === "auto") {
-    if (!alreadyWarnedAuto(db, sessionId, runId, req.kind, req.name, card.hash)) {
+    if (!alreadyWarnedOutsideItem(db, sessionId, runId, req.kind, req.name, card.hash)) {
       try {
         withLogWriteRetry("loop.warn.outside_item", () =>
           appendEvent(

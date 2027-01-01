@@ -113,20 +113,29 @@ export function takePostExecCheckpoint(opts: {
   });
 }
 
+export function diffPrePostTreeChanges(opts: {
+  stateDir: string | undefined;
+  preManifestRef: string;
+  postTree: string;
+}): Array<{ abs: string; type: "created" | "changed" | "deleted" }> | null {
+  try {
+    const pre = loadCheckpointManifest(opts.stateDir, opts.preManifestRef);
+    if (!isTreeManifest(pre)) return null;
+    return diffTrees(opts.stateDir, pre.treeRef, opts.postTree).map((c) => ({
+      abs: join(pre.projectRootReal, ...c.rel.split("/")),
+      type: c.before === null ? "created" : c.after === null ? "deleted" : "changed",
+    }));
+  } catch {
+    return null;
+  }
+}
+
 export function diffPrePostTrees(opts: {
   stateDir: string | undefined;
   preManifestRef: string;
   postTree: string;
 }): string[] | null {
-  try {
-    const pre = loadCheckpointManifest(opts.stateDir, opts.preManifestRef);
-    if (!isTreeManifest(pre)) return null;
-    return diffTrees(opts.stateDir, pre.treeRef, opts.postTree).map((c) =>
-      join(pre.projectRootReal, ...c.rel.split("/")),
-    );
-  } catch {
-    return null;
-  }
+  return diffPrePostTreeChanges(opts)?.map((c) => c.abs) ?? null;
 }
 export function diffWorkspaceAgainstCheckpoint(opts: {
   stateDir: string | undefined;

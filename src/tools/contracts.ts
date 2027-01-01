@@ -253,6 +253,7 @@ export {
   sanitizePathInput,
   statRegular,
   verifyCanonicalExistingChain,
+  verifyRestorePathChain,
 } from "./paths.ts";
 export type { ResolveInRoot } from "./paths.ts";
 export { isCriticalDeniedPath, isDotGitWritePath, isPolicyWritePath, isSelfConfigPath, isSelfConfigWritePath, isSecretPath } from "./path-policy.ts";

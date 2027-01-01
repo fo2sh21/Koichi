@@ -17,4 +17,9 @@ describe("parseJsonc", () => {
   test("an unterminated block comment throws", () => {
     expect(() => parseJsonc('{"a":1 /* x')).toThrow();
   });
+
+  test("strips a leading UTF-8 byte order mark", () => {
+    expect(parseJsonc('\uFEFF{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonc('\uFEFF // note\n{"a":"\uFEFFkeep"}')).toEqual({ a: "\uFEFFkeep" });
+  });
 });

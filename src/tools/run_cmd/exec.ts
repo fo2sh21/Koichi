@@ -1,18 +1,19 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { Readable } from "node:stream";
 import { InterruptedError } from "../../graph/engine/log-retry.ts";
-import { scrubSecrets } from "../../core/event-log.ts";
-import { redactBoundarySecrets, secretBoundaryLookahead } from "../../core/scrub.ts";
-import { stripTerminalEscapes } from "../../core/scrub-probe.ts";
+import { redactBoundarySecrets } from "../../core/scrub.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
 import { childEnv, scratchChildEnv } from "./env.ts";
 import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
+import { OutputCapture, RAW_OUTPUT_CAP, renderCapturedText } from "./output-capture.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { resolveNodeBin } from "./node-bin.ts";
 import { vercelEnv } from "./vercel.ts";
+import { DEFAULT_STALL_SECONDS, DEFAULT_TIMEOUT_SECONDS, stallNote, timeoutNote, withNote } from "./limits.ts";
 
 export interface RunCmdResult {
   exitCode: number | null;
@@ -37,37 +38,18 @@ export interface ChainOpts {
   signal?: AbortSignal;
 }
 
-export const RAW_OUTPUT_CAP = 1 << 20;
-export const RAW_OUTPUT_LOOKAHEAD = 4096;
+export { RAW_OUTPUT_CAP, collapseCarriageReturns, renderCapturedText } from "./output-capture.ts";
 const STALL_CHECK_MS = 100;
 
 interface Sink {
-  totalBytes: number;
-  keptBytes: number;
-  chunks: Buffer[];
+  capture: OutputCapture;
   lastOutputAt: number;
 }
 
-function appendChunk(sink: Sink, chunk: Buffer): void {
-  sink.totalBytes += chunk.length;
-  sink.lastOutputAt = performance.now();
-  const limit = RAW_OUTPUT_CAP + secretBoundaryLookahead();
-  if (sink.keptBytes >= limit) return;
-  const room = limit - sink.keptBytes;
-  sink.chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
-  sink.keptBytes += Math.min(room, chunk.length);
-}
-
-export function collapseCarriageReturns(text: string): string {
-  return text
-    .replace(/\r+\n/g, "\n")
-    .split("\n")
-    .map((line) => line.slice(line.lastIndexOf("\r") + 1))
-    .join("\n");
-}
-
-export function renderCapturedText(raw: string): string {
-  return scrubSecrets(stripTerminalEscapes(collapseCarriageReturns(raw))) as string;
+function capture(sink: Sink, stream: Readable | null): void {
+  sink.capture.attach(stream, () => {
+    sink.lastOutputAt = performance.now();
+  });
 }
 
 export function renderCapturedBounded(buf: Buffer, cap: number = RAW_OUTPUT_CAP): string {
@@ -80,10 +62,6 @@ export function renderCapturedBounded(buf: Buffer, cap: number = RAW_OUTPUT_CAP)
   const prefix = redactBoundarySecrets(text, cutChars);
   const raw = splitChar && prefix === text.slice(0, cutChars) ? prefix + "�" : prefix;
   return renderCapturedText(raw);
-}
-
-function finishOutput(sink: Sink): { output: string; truncated: boolean } {
-  return { output: renderCapturedBounded(Buffer.concat(sink.chunks)), truncated: sink.totalBytes > RAW_OUTPUT_CAP };
 }
 
 function stageDone(child: ChildProcess): Promise<number | null> {
@@ -121,9 +99,9 @@ async function runPipeline(group: StageSpec[], opts: ChainOpts, sink: Sink, live
   }
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    child.stderr?.on("data", (chunk: Buffer) => appendChunk(sink, chunk));
+    capture(sink, child.stderr);
     if (i === children.length - 1) {
-      child.stdout?.on("data", (chunk: Buffer) => appendChunk(sink, chunk));
+      capture(sink, child.stdout);
     } else {
       const next = children[i + 1]!.stdin;
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -173,7 +151,7 @@ function splitGroups(specs: StageSpec[], ops: ChainOp[]): { groups: StageSpec[][
 
 export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: ChainOpts): Promise<RunCmdResult> {
   const startedAt = performance.now();
-  const sink: Sink = { totalBytes: 0, keptBytes: 0, chunks: [], lastOutputAt: startedAt };
+  const sink: Sink = { capture: new OutputCapture(), lastOutputAt: startedAt };
   const live = new Set<ChildProcess>();
   let timedOut = false;
   let stalled = false;
@@ -245,20 +223,20 @@ export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: Cha
   if (timedOut || stalled) {
     await killLive();
   }
-  const finished = finishOutput(sink);
+  const finished = sink.capture.finish();
   const durationMs = Math.round(performance.now() - startedAt);
   if (stalled) {
-    const stallSeconds = Math.round(opts.stallMs / 1000);
     return {
       exitCode: null,
-      output: `${finished.output}[no output for ${stallSeconds}s; stopped]`,
+      output: withNote(finished.output, stallNote(Math.round(opts.stallMs / 1000))),
       truncated: finished.truncated,
       stalled: true,
       durationMs,
     };
   }
   if (timedOut) {
-    return { exitCode: null, output: finished.output, truncated: finished.truncated, timedOut: true, durationMs };
+    const output = withNote(finished.output, timeoutNote(Math.round(opts.timeoutMs / 1000)));
+    return { exitCode: null, output, truncated: finished.truncated, timedOut: true, durationMs };
   }
   return { exitCode, output: finished.output, truncated: finished.truncated, durationMs };
 }
@@ -296,8 +274,8 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
     if (r.status === "escape" || r.status === "unreadable") throw new Error(`cwd escapes allowed roots: ${cwdInput}`);
     cwd = r.status === "ok" ? r.abs : r.candidateAbs;
   }
-  const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : 600;
-  const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : 120;
+  const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : DEFAULT_TIMEOUT_SECONDS;
+  const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : DEFAULT_STALL_SECONDS;
   const rawArgv = parsed.chain.stages.map((stage) => stage.argv);
   const baseEnv = { ...childEnv(ctx.projectRoot), ...scratchChildEnv(ctx), ...vercelEnv(rawArgv, ctx) };
   const specs = await hardenGitStageSpecs(

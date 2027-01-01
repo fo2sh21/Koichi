@@ -73,6 +73,7 @@ export interface WriteFileOutput {
   postBlobRef: string | null;
   createdDirs: string[];
   edit: { path: string; added: number; removed: number };
+  newProblems?: string;
 }
 
 export function checkWritePath(

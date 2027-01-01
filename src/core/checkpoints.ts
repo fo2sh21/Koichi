@@ -27,6 +27,7 @@ import { buildVerifierRecord, type VerifierInput } from "./verifier-record/recor
 import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
+import { hookChangedProblemReason, parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
 import { sessionTurnRuns } from "./session-projections.ts";
 import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
@@ -43,6 +44,7 @@ import {
   resolveInAllowedRoots,
   rootRealOf,
   verifyCanonicalExistingChain,
+  verifyRestorePathChain,
   type Reversibility,
 } from "../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../tools/registry.ts";
@@ -683,6 +685,39 @@ export async function rollbackToCheckpoint(
   const compensableEvents: CompensableEvent[] = [];
 
   for (const e of postEvents) {
+    if (e.kind === "hook.changed") {
+      if (e.actor !== "kernel") continue;
+      const parsed = parseHookChangedEvent(e, { stateDir: opts.stateDir });
+      if (!parsed) continue;
+      if ((parsed.truncated || parsed.incomplete) && !opts.force) {
+        return emitBlocked(`hook.changed (event ${parsed.eventId}) ${hookChangedProblemReason(parsed)}, so drift cannot be checked`);
+      }
+      for (const file of parsed.files) {
+        const abs = resolveHookChangedAbs(manifest.projectRootReal, file);
+        if (!abs) {
+          if (!opts.force) {
+            return emitBlocked(`hook.changed (event ${parsed.eventId}) contained unsafe path ${file.path}`);
+          }
+          continue;
+        }
+        postWrites.push({
+          eventId: parsed.eventId,
+          seq: parsed.seq,
+          tool: "hook.changed",
+          reversibility: "reversible",
+          abs,
+          absHash: file.absHash,
+          existedBefore: file.created !== true,
+          preSha256: null,
+          postSha256: file.postSha256 ?? "",
+          backupBlobRef: null,
+          expectAbsent: file.postSha256 === null,
+          createdDirs: [],
+          rawOutput: null,
+        });
+      }
+      continue;
+    }
     if (e.kind === "tool.result") {
       try {
         const p = JSON.parse(e.payload) as {
@@ -862,6 +897,11 @@ export async function rollbackToCheckpoint(
         }
       }
 
+      const latestChain = verifyRestorePathChain(allRootReals, latest.abs);
+      if (!latestChain.ok) {
+        return emitBlocked(`rollback refused unsafe path ${latest.abs}: ${latestChain.reason}`);
+      }
+
       const restoreTarget: string | null | undefined = ckptEntry
         ? ckptEntry.existed
           ? (ckptEntry.sha256 ?? undefined)
@@ -939,6 +979,10 @@ export async function rollbackToCheckpoint(
             restorePlan.push({ abs: latest.abs, action: "unlink" });
           } else if (earliest.backupBlobRef) {
             restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+          } else if (earliest.tool === "hook.changed") {
+            if (!opts.force) {
+              return emitBlocked(`a hook changed ${latest.abs}, which has no saved copy from before; it will not be removed`);
+            }
           } else {
             return emitBlocked(`mutated path ${latest.abs} lacks checkpoint entry and pre-write backupBlobRef`);
           }
@@ -1078,6 +1122,12 @@ export async function rollbackToCheckpoint(
       restoredPaths.push(...restorePlan.map((r) => r.abs));
     } else {
       for (const item of restorePlan) {
+        const chainCheck = verifyRestorePathChain(allRootReals, item.abs);
+        if (!chainCheck.ok) {
+          return emitBlocked(`rollback refused unsafe path ${item.abs}: ${chainCheck.reason}`);
+        }
+      }
+      for (const item of restorePlan) {
         if (item.action === "unlink") {
           if (pathPresent(item.abs)) {
             const lst = lstatSync(item.abs);
@@ -1144,7 +1194,7 @@ export async function rollbackToCheckpoint(
     try {
       withEventTransaction(db, () => {
         const row = db
-          .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect') ORDER BY seq ASC LIMIT 1")
+          .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect', 'hook.changed') ORDER BY seq ASC LIMIT 1")
           .get(runId, plannedThroughSeq) as { seq: number; kind: string } | null;
         if (row) {
           late.seq = row.seq;
@@ -1184,7 +1234,12 @@ export async function rollbackToCheckpoint(
       throw e;
     }
     if (late.seq !== null) {
-      const what = late.kind === "unconfirmed_effect" ? "an unconfirmed_effect" : "a tool result";
+      const what =
+        late.kind === "unconfirmed_effect"
+          ? "an unconfirmed_effect"
+          : late.kind === "hook.changed"
+            ? "a hook.changed event"
+            : "a tool result";
       journalRun?.drop();
       return emitBlocked(`${what} (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
     }

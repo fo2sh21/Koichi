@@ -11,6 +11,7 @@ import {
   type EffectClass,
 } from "../tools/contracts.ts";
 import { readMovedFiles, unscrubHomeDir } from "../core/checkpoint-multipath.ts";
+import { hookChangedProblemReason, hookChangedWholeUnknown, parseHookChangedEvent } from "../core/store/hook-changes.ts";
 import { readFileTool } from "../tools/read_file.ts";
 import type { RunVerifierOptions } from "./verifier.ts";
 
@@ -23,6 +24,9 @@ export interface EffectRecord {
   abs: string | null;
   targetHash: string | null;
   postSha256: string | null;
+  hookChangedUnknown?: boolean;
+  hookChangedEventId?: number;
+  hookChangedReason?: string;
   humanApprovalId: string | null;
   policyAllowed: boolean;
 }
@@ -32,12 +36,17 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
     .query("SELECT seq, actor, kind, payload FROM events WHERE run_id = ? AND kind = 'rollback.completed' ORDER BY seq ASC")
     .all(runId) as LogEvent[];
   const intervals = getRollbackIntervals(rollbackRows);
-  const toolResults = db
-    .query("SELECT id, seq, payload FROM events WHERE run_id = ? AND kind = 'tool.result' ORDER BY seq ASC")
-    .all(runId) as { id: number; seq: number; payload: string }[];
+  const rows = db
+    .query("SELECT id, seq, actor, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.result', 'hook.changed') ORDER BY seq ASC")
+    .all(runId) as LogEvent[];
+  const hookRows: LogEvent[] = [];
 
   const out: EffectRecord[] = [];
-  for (const e of toolResults) {
+  for (const e of rows) {
+    if (e.kind === "hook.changed") {
+      hookRows.push(e);
+      continue;
+    }
     if (!isSeqRolledBack(e.seq, intervals)) {
       try {
         const p = JSON.parse(e.payload) as {
@@ -104,6 +113,64 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
           }
         }
       } catch {}
+    }
+  }
+  if (hookRows.length > 0 && out.length > 0) {
+    const hookByTarget = new Map<
+      string,
+      { seq: number; eventId: number; postSha256: string | null; unknown: boolean; reason: string }[]
+    >();
+    const wholeUnknownEvents: { seq: number; eventId: number; reason: string }[] = [];
+    for (const row of hookRows) {
+      if (isSeqRolledBack(row.seq, intervals)) continue;
+      const parsed = parseHookChangedEvent(row, { stateDir });
+      if (!parsed) continue;
+      const reason = hookChangedProblemReason(parsed);
+      if (hookChangedWholeUnknown(parsed)) {
+        wholeUnknownEvents.push({ seq: parsed.seq, eventId: parsed.eventId, reason });
+      }
+      for (const file of parsed.files) {
+        let list = hookByTarget.get(file.absHash);
+        if (!list) {
+          list = [];
+          hookByTarget.set(file.absHash, list);
+        }
+        list.push({
+          seq: parsed.seq,
+          eventId: parsed.eventId,
+          postSha256: file.postSha256,
+          unknown: file.unknown === true,
+          reason,
+        });
+      }
+    }
+    for (const eff of out) {
+      if (eff.effectClass !== "file_write" && eff.tool !== "write_file") continue;
+      let latestWholeUnknown: { seq: number; eventId: number; reason: string } | undefined;
+      for (const t of wholeUnknownEvents) {
+        if (t.seq > eff.seq) latestWholeUnknown = t;
+      }
+      const list = eff.targetHash ? hookByTarget.get(eff.targetHash) : undefined;
+      let latestFile: { seq: number; eventId: number; postSha256: string | null; unknown: boolean; reason: string } | undefined;
+      if (list) {
+        for (const item of list) {
+          if (item.seq > eff.seq) latestFile = item;
+        }
+      }
+      if (latestWholeUnknown && (!latestFile || latestWholeUnknown.seq >= latestFile.seq)) {
+        eff.hookChangedUnknown = true;
+        eff.hookChangedEventId = latestWholeUnknown.eventId;
+        eff.hookChangedReason = latestWholeUnknown.reason;
+      } else if (latestFile) {
+        if (latestFile.unknown) {
+          eff.hookChangedUnknown = true;
+          eff.hookChangedEventId = latestFile.eventId;
+          eff.hookChangedReason = latestFile.reason;
+        } else {
+          eff.postSha256 = latestFile.postSha256;
+          eff.hookChangedEventId = latestFile.eventId;
+        }
+      }
     }
   }
   return out;

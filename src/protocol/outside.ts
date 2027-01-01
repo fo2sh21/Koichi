@@ -37,3 +37,9 @@ export const OutsideApproveResult = z.strictObject({ approval: OutsideApprovalWi
 
 export const OutsideRemoveParams = z.strictObject({ kind: Kind, name: Name });
 export const OutsideRemoveResult = z.strictObject({ removed: z.number().int().nonnegative() });
+
+export const HooksWaitNotifyParams = z.strictObject({
+  sessionId: z.string().min(1),
+  timeoutMs: z.number().int().positive().optional(),
+});
+export const HooksWaitNotifyResult = z.strictObject({ waited: z.boolean() });

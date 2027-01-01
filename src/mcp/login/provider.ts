@@ -29,11 +29,12 @@ import {
 import {
   assertResourceMatchesServer,
   assertSafeLoginUrl,
-  assertSameOriginEndpoint,
   assertUsableLoginValues,
+  cleanMessageText,
   isLoopbackHostname,
   registerSecretFields,
   scrubErrorMessage,
+  storedLoginOrigins,
 } from "./urls.ts";
 
 export { createInteractiveProvider } from "./interactive-provider.ts";
@@ -149,13 +150,20 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       );
     }
 
-    const issuerUrl = assertSafeLoginUrl(issuerRecord.issuer, "The login server address", allowLoopback);
+    assertSafeLoginUrl(issuerRecord.issuer, "The login server address", allowLoopback);
+    const allowedOrigins = storedLoginOrigins(issuerRecord.issuer, issuerRecord.origins);
     const tokenEndpoint =
       info.authorizationServerMetadata?.token_endpoint ??
       issuerRecord.tokenEndpoint ??
       new URL("/token", info.authorizationServerUrl).href;
     const tokenEndpointUrl = assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
-    assertSameOriginEndpoint(issuerUrl, tokenEndpointUrl);
+    if (!allowedOrigins.has(tokenEndpointUrl.origin)) {
+      const host = cleanMessageText(tokenEndpointUrl.host);
+      throw new McpNeedsLogin(
+        opts.identity.server,
+        `Server "${opts.identity.server}" now sends its login to ${host}; run "koichi mcp login ${opts.identity.server}".`,
+      );
+    }
 
     const metadata = info.authorizationServerMetadata;
     const resource = info.resourceMetadata?.resource ?? issuerRecord.resource;
@@ -202,17 +210,18 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       refresh_token: renewed.refresh_token ?? issuerRecord.tokens.refresh_token,
       issuer: issuerRecord.issuer,
     };
-    const rawRevocationEndpoint = getRevocationEndpoint(metadata);
-    const revocationEndpoint = (() => {
-      if (!rawRevocationEndpoint) return undefined;
-      try {
-        const revUrl = assertSafeLoginUrl(rawRevocationEndpoint, "The login server's logout endpoint", allowLoopback);
-        assertSameOriginEndpoint(issuerUrl, revUrl);
-        return revUrl.href;
-      } catch {
-        return undefined;
+    let revocationEndpoint = issuerRecord.revocationEndpoint;
+    if (metadata) {
+      const rawRevocationEndpoint = getRevocationEndpoint(metadata);
+      if (rawRevocationEndpoint === undefined) {
+        revocationEndpoint = undefined;
+      } else {
+        try {
+          const revUrl = assertSafeLoginUrl(rawRevocationEndpoint, "The login server's logout endpoint", allowLoopback);
+          if (allowedOrigins.has(revUrl.origin)) revocationEndpoint = revUrl.href;
+        } catch {}
       }
-    })();
+    }
     const { revocationEndpoint: _savedRevocationEndpoint, ...recordWithoutRevocation } = issuerRecord;
     const nextRecord: LoginIssuerRecord = {
       ...(metadata ? recordWithoutRevocation : issuerRecord),

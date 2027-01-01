@@ -6,6 +6,7 @@ import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
+import { stopSessionHookWork, waitProjectSettleJanitors, waitSessionNotifies } from "./sessions/hook-turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { listHeld, respondHeld } from "./sessions/held.ts";
 import type { HeldRespondParams } from "../protocol/held.ts";
@@ -18,6 +19,7 @@ import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
+import { stopServersByName } from "../index/lsp/manager.ts";
 import { handleOutsideMethod, type OutsideItemSource } from "./outside-methods.ts";
 import { handleSkillsMethod } from "./skills-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
@@ -128,15 +130,35 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleSkillsMethod(method, params, ctx, { stateDir: opts.stateDir, catalog: opts.catalog, db: opts.db, sessions: opts.sessions });
       }
       if (method.startsWith("outside.")) {
-        return handleOutsideMethod(method, params, ctx, { approvals: outsideApprovals, ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}) });
+        const res = handleOutsideMethod(method, params, ctx, {
+          approvals: outsideApprovals,
+          stateDir: opts.stateDir,
+          ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
+        });
+        if (method === "outside.remove") {
+          const p = params as { kind?: unknown; name?: unknown } | undefined;
+          if (p?.kind === "language-server" && typeof p.name === "string") {
+            await stopServersByName(p.name, "revoked");
+          }
+        }
+        return res;
       }
-      if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
+      if (method === "files.write") {
+        const p = params as { sessionId?: string; projectRoot?: string };
+        const projectRoot =
+          (typeof p.sessionId === "string" ? opts.sessions.get(p.sessionId)?.projectRoot : undefined) ??
+          (typeof p.projectRoot === "string" ? p.projectRoot : undefined);
+        if (projectRoot !== undefined) await waitProjectSettleJanitors(opts.sessions, projectRoot);
+        return handleFilesWrite(params, ctx, deps, opts);
+      }
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);
       if (method === "diff.get") return handleDiffGet(params, deps);
       if (method.startsWith("runs.")) return handleRunsMethod(method, params, ctx, opts, { outsideApprovals, outsideLauncher });
       if (isSessionMethod(method)) return handleSessionMethod(method, params, ctx, opts, deps);
       if (method === "prompt") {
         const p = params as { sessionId: string; text: string };
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
         if (p.text.startsWith("//")) {
           const rec = requireSession(deps, p.sessionId);
           if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
@@ -172,11 +194,15 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       }
       if (method === "turn.steer") {
         const p = params as { sessionId: string; text: string };
-        const rec = requireSession(deps, p.sessionId);
+        let rec = requireSession(deps, p.sessionId);
+        if (!rec.turn) {
+          await waitProjectSettleJanitors(opts.sessions, rec.projectRoot);
+          rec = requireSession(deps, p.sessionId);
+        }
         if (!rec.turn) {
           const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
-        } else {
+        } else if (p.text.trim().length > 0) {
           rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx) });
         }
         return { sessionId: p.sessionId };
@@ -187,16 +213,26 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return { sessionId: p.sessionId };
       }
       if (method === "approvals.respond") {
-        return respondApproval(
-          deps,
-          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "always" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
-          ctx,
-        );
+        const p = params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "always" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" };
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
+        return respondApproval(deps, p, ctx);
       }
       if (method === "held.list") return listHeld(deps, params as { sessionId: string });
-      if (method === "held.respond") return respondHeld(deps, params as HeldRespondParams, ctx);
+      if (method === "held.respond") {
+        const p = params as HeldRespondParams;
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
+        return respondHeld(deps, p, ctx);
+      }
       if (method === "askUser.respond") {
-        return respondAskUser(deps, params as { sessionId: string; askId: string; answer: string; via?: string }, ctx);
+        const p = params as { sessionId: string; askId: string; answer: string; via?: string };
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
+        return respondAskUser(deps, p, ctx);
       }
       if (method === "sessions.subscribe") {
         const rec = params as { sessionId: string; fromCursor?: number };
@@ -218,6 +254,12 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           } catch {}
         }, 0);
         return { cursor: sub.cursor };
+      }
+      if (method === "hooks.waitNotify") {
+        const p = params as { sessionId: string; timeoutMs?: number };
+        const rec = requireSession(deps, p.sessionId);
+        const timeoutMs = typeof p.timeoutMs === "number" && Number.isFinite(p.timeoutMs) && p.timeoutMs > 0 ? p.timeoutMs : undefined;
+        return await waitSessionNotifies(rec, timeoutMs);
       }
       if (method === "sessions.unsubscribe") {
         const rec = params as { sessionId: string };
@@ -244,6 +286,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     async close(): Promise<void> {
       const closing: Promise<void>[] = [outsideLauncher.close(), closeAllRunMcpSets(opts.db)];
       for (const session of opts.sessions.liveSessions()) {
+        closing.push(stopSessionHookWork(session));
         const mcp = session.mcp;
         if (!mcp) continue;
         session.mcp = undefined;

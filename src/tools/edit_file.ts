@@ -4,6 +4,7 @@ import { deriveValidate, type ResolvedTarget, type ToolDef } from "./contracts.t
 import { sha256Hex } from "../core/state-dir.ts";
 import { checkWritePath, MAX_WRITE_BYTES, writeFileTool, type WriteFileOutput } from "./write_file.ts";
 import { astBreaksSyntax } from "./ast-gate.ts";
+import { editDiff } from "./edit-diff.ts";
 import { planCascadeEdit } from "./edit-cascade.ts";
 import { planCascadeAstEdit } from "./edit-cascade-ast.ts";
 
@@ -17,6 +18,7 @@ export const editFileInputSchema = z.strictObject({
 export interface EditFileOutput extends WriteFileOutput {
   replacements: number;
   matchStage: 1 | 2 | 3 | 4 | 5;
+  diff?: string;
 }
 
 export function checkEditPath(
@@ -194,6 +196,7 @@ export const editFileTool: ToolDef = {
       { path: rec.path, content: plan.after, expectedSha256: preSha256 },
       ctx,
     ) as WriteFileOutput;
-    return { ...out, replacements: plan.replacements, matchStage: plan.matchStage };
+    const diff = editDiff(before, plan.after);
+    return { ...out, replacements: plan.replacements, matchStage: plan.matchStage, ...(diff !== undefined ? { diff } : {}) };
   },
 };

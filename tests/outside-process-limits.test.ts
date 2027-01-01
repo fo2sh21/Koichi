@@ -97,3 +97,23 @@ test("stderr counts toward the outside-call limit too", async () => {
   await p.exited;
   expect(p.endReason).toContain("8 MB");
 });
+
+test("an optional idle output limit raises the cap and names it in the stop reason", async () => {
+  let gotBytes = 0;
+  const file = join(base, "flood-custom-limit.js");
+  writeFileSync(file, `for (let i = 0; i < 6; i++) process.stdout.write("A".repeat(100000)); setTimeout(() => {}, 1000);`);
+  const p = new OutsideProcess({
+    file: process.execPath,
+    args: [file],
+    cwd: base,
+    env: process.env as Record<string, string>,
+    startLimitMs: 5000,
+    idleOutputLimitBytes: 200_000,
+    onOutput: (chunk) => {
+      gotBytes += chunk.length;
+    },
+  });
+  await p.exited;
+  expect(gotBytes).toBeLessThanOrEqual(200_000);
+  expect(p.endReason).toContain("200000 bytes");
+});

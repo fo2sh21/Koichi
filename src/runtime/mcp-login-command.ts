@@ -151,9 +151,13 @@ export async function mcpLoginCommand(
       stateDir: opts.stateDir,
       signal: controller.signal,
       ...(opts.now ? { now: opts.now } : {}),
-      confirm: async (pageHost) => {
+      confirm: async (pageHost, _address, hosts) => {
         io.stdout(`Server host: ${serverHost}\n`);
         io.stdout(`Login page host: ${cleanMcpLine(pageHost)}\n`);
+        const otherHosts = hosts.filter((item) => item !== pageHost).map(cleanMcpLine);
+        if (otherHosts.length > 0) {
+          io.stdout(`This login is also sent to: ${otherHosts.join(", ")}\n`);
+        }
         return io.confirm("Open the login page in your browser?");
       },
       open,

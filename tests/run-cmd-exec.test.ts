@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import { dirname, join } from "node:path";import type { RunCmdResult } from "../src/tools/run_cmd/exec.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
+import { stallNote, timeoutNote } from "../src/tools/run_cmd/limits.ts";
 
 const EXE = process.platform === "win32" ? ".EXE" : "";
 const dirs: string[] = [];
@@ -186,7 +187,23 @@ describe("run_cmd execution", () => {
     expect(r.stalled).toBe(true);
     expect(r.timedOut).toBeUndefined();
     expect(r.exitCode).toBeNull();
-    expect(r.output.endsWith("[no output for 1s; stopped]")).toBe(true);
+    expect(r.output).toContain("[stopped: no output for 1s.");
+    expect(r.output).toContain("raise stallSeconds (up to 3600)");
+  });
+
+  test("a command stopped by its time limit says so and what to try next, after its own output", async () => {
+    const r = await run(`node ${join(bin, "spawner.mjs")} ${join(bin, "sleeper.mjs")}`, { timeoutSeconds: 2 });
+    expect(r.timedOut).toBe(true);
+    expect(r.output).toMatch(/grandchild=\d+\s*\n\[stopped: still running after 2s\. If it needs longer, raise timeoutSeconds \(up to 3600\) or start it with background: "run"\]$/);
+  });
+
+  test("a command stopped at the highest limit is not told to raise it", () => {
+    expect(timeoutNote(3600)).not.toContain("raise");
+    expect(stallNote(3600)).not.toContain("raise");
+  });
+
+  test("the description gives the default limits", () => {
+    expect(runCmdTool.description).toContain("Stops after 600s, or 120s with no output");
   });
 
   test("tree-kill leaves neither the child nor the grandchild alive", async () => {
@@ -216,7 +233,8 @@ describe("run_cmd execution", () => {
     const r = await run(`node ${join(bin, "big.mjs")}`);
     expect(r.exitCode).toBe(0);
     expect(r.truncated).toBe(true);
-    expect(r.output.length).toBe(1 << 20);
+    expect(r.output.length).toBeLessThan(1 << 20);
+    expect(r.output).toContain("chars not kept");
   });
 
   test("fold keeps head and tail with a dropped-chars marker", () => {

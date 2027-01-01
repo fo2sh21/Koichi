@@ -1,5 +1,6 @@
 /** Strips // and block comments and trailing commas outside strings, then parses as JSON. Throws like JSON.parse. */
 export function parseJsonc(text: string): unknown {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   let out = "";
   let i = 0;
   let inString = false;

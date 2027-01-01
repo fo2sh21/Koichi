@@ -11,6 +11,8 @@ import {
 } from "./transcript.ts";
 import { projectedTranscript } from "./projections.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
+import { parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
+import { hashCanonicalPath, rootRealOf } from "../tools/contracts.ts";
 import { recordToolReadSet, type ReadSet } from "../tools/read-set.ts";
 import type { TodoItem } from "../tools/todo.ts";
 
@@ -142,10 +144,26 @@ function carriedTranscript(db: Database, fromRunId: string, untilSeq?: number): 
     .map((item) => ({ source: sourceOf.get(item) ?? "tool", item }));
 }
 
-export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: number): HandoverSeed {
+export interface HandoverSeedOptions {
+  stateDir?: string;
+  projectRoot?: string;
+}
+
+export function buildHandoverSeed(
+  db: Database,
+  fromRunId: string,
+  untilSeq?: number,
+  opts?: HandoverSeedOptions,
+): HandoverSeed {
   const allEvents = readRun(db, fromRunId);
   const events = untilSeq === undefined ? allEvents : allEvents.filter((e) => e.seq < untilSeq);
   const { providerSessionId, compactionSessionId } = providerSessionFromEvents(events);
+  const rootReal = opts?.projectRoot ? (rootRealOf(opts.projectRoot) ?? opts.projectRoot) : null;
+  const absByHash = new Map<string, string>();
+  const indexKnownAbs = (): void => {
+    for (const k of Object.keys(seed.readSet)) absByHash.set(hashCanonicalPath(k), k);
+    for (const m of seed.modelWritten) absByHash.set(hashCanonicalPath(m), m);
+  };
   const seed: HandoverSeed = {
     items: [],
     readSet: {},
@@ -166,6 +184,29 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
   for (const e of events) {
     if (e.kind === "session.handover" && e.actor === "kernel") {
       seedFromPriorHandover(seed, parsePayload(e.payload));
+      indexKnownAbs();
+      continue;
+    }
+    if (e.kind === "hook.changed" && e.actor === "kernel") {
+      const parsed = parseHookChangedEvent(e, { stateDir: opts?.stateDir });
+      if (!parsed) continue;
+      indexKnownAbs();
+      const clearAll = parsed.truncated || parsed.incomplete === true;
+      if (clearAll) {
+        for (const k of Object.keys(seed.readSet)) delete seed.readSet[k];
+      }
+      for (const file of parsed.files) {
+        if (!clearAll) {
+          for (const k of Object.keys(seed.readSet)) {
+            if (hashCanonicalPath(k) === file.absHash) delete seed.readSet[k];
+          }
+        }
+        const resolved =
+          absByHash.get(file.absHash) ??
+          (rootReal ? resolveHookChangedAbs(rootReal, file) : null) ??
+          file.path;
+        seed.modelWritten.push(resolved);
+      }
       continue;
     }
     if (e.kind === "toolset.swapped" && e.actor === "kernel") {

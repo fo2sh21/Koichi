@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveInAllowedRoots } from "../src/tools/paths.ts";
+import { resolveInAllowedRoots, verifyRestorePathChain } from "../src/tools/paths.ts";
 import { readFileTool } from "../src/tools/read_file.ts";
 import { checkWritePath, writeFileTool } from "../src/tools/write_file.ts";
 
@@ -90,5 +90,19 @@ describe("M2.10: 8.3 short names expand before policy checks", () => {
     ) as { abs: string };
     expect(out.abs).toBe(join(longDir, "via-short.txt"));
     expect(readFileSync(join(longDir, "via-short.txt"), "utf8")).toBe("via-short");
+  });
+
+  it("accepts an outside restore path with a short folder name and still refuses a junction", () => {
+    const outsideRoot = join(base, "not-a-project");
+    const existing = verifyRestorePathChain([outsideRoot], join(SHORT_DIR!, "hello.txt"));
+    expect(existing).toMatchObject({ ok: true, canonicalTarget: join(longDir, "hello.txt"), existed: true });
+    const missing = verifyRestorePathChain([outsideRoot], join(SHORT_DIR!, "new-file.txt"));
+    expect(missing).toMatchObject({ ok: true, canonicalTarget: join(longDir, "new-file.txt"), existed: false });
+
+    const junction = join(base, "short-junction");
+    symlinkSync(longDir, junction, "junction");
+    const linked = verifyRestorePathChain([outsideRoot], join(junction, "hello.txt"));
+    expect(linked.ok).toBe(false);
+    if (!linked.ok) expect(linked.reason).toContain("symlink segment rejected");
   });
 });

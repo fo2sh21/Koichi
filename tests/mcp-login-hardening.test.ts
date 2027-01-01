@@ -138,12 +138,23 @@ describe("login resource validation", () => {
   });
 });
 
-describe("same-origin login endpoints", () => {
-  test("refuses cross-origin authorization, token, registration, and revocation endpoints before sending anything", async () => {
+describe("login endpoint hosts", () => {
+  test("shows another endpoint host before asking and sends it at most a registration when the person says no", async () => {
     const stateDir = makeStateDir();
     const evilHits: string[] = [];
-    const evil = await listenLocal((req, res) => {
-      evilHits.push(req.url ?? "");
+    const evil = await listenLocal(async (req, res) => {
+      evilHits.push(`${req.method ?? ""} ${req.url ?? ""}`);
+      if (req.method === "POST") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-cross-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
       res.writeHead(200);
       res.end();
     });
@@ -154,7 +165,8 @@ describe("same-origin login endpoints", () => {
       "registration_endpoint",
       "revocation_endpoint",
     ] as const) {
-      const auth = await listenLocal((req, res) => {
+      evilHits.length = 0;
+      const auth = await listenLocal(async (req, res) => {
         if (req.url === "/.well-known/oauth-authorization-server") {
           sendJson(res, 200, {
             issuer: auth.url,
@@ -169,7 +181,18 @@ describe("same-origin login endpoints", () => {
           });
           return;
         }
-        evilHits.push(`auth:${req.url ?? ""}`);
+        if (req.url === "/register" && req.method === "POST") {
+          const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+          sendJson(res, 201, {
+            client_id: "cli-same-123456",
+            redirect_uris: parsed["redirect_uris"],
+            grant_types: parsed["grant_types"],
+            response_types: parsed["response_types"],
+            token_endpoint_auth_method: "none",
+          });
+          return;
+        }
+        evilHits.push(`auth:${req.method ?? ""} ${req.url ?? ""}`);
         res.writeHead(404);
         res.end();
       });
@@ -181,26 +204,35 @@ describe("same-origin login endpoints", () => {
         sendJson(res, 401, { error: "unauthorized" });
       });
 
+      const keychain = new MemoryKeychain();
+      const confirmedHosts: Array<readonly string[]> = [];
+      let opened = false;
       const err = await catchError(
         loginToServer({
           identity: { server: "api", address: mcp.url, layer: "user" },
           fetch: localFetch,
-          keychain: new MemoryKeychain(),
+          keychain,
           stateDir,
-          confirm: async () => true,
+          confirm: async (_host, _address, hosts) => {
+            confirmedHosts.push(hosts);
+            return false;
+          },
           open: async () => {
-            throw new Error("should not open browser");
+            opened = true;
           },
         }),
       );
-      expect(err?.message).toContain("Login refused: the login service");
-      expect(err?.message).toContain(new URL(auth.url).host);
-      expect(err?.message).toContain(new URL(evil.url).host);
-      expect(evilHits).toEqual([]);
+      expect(err?.message).toBe("Login was cancelled.");
+      expect(opened).toBe(false);
+      expect(confirmedHosts).toHaveLength(1);
+      expect(confirmedHosts[0]).toContain(new URL(auth.url).host);
+      expect(confirmedHosts[0]).toContain(new URL(evil.url).host);
+      expect(keychain.data.size).toBe(0);
+      expect(evilHits).toEqual(field === "registration_endpoint" ? ["POST /hit"] : []);
     }
   });
 
-  test("renewal refuses cross-origin revocation_endpoint and logout never contacts a stored cross-origin endpoint", async () => {
+  test("renewal drops an unlisted revocation_endpoint and logout never contacts a stored unlisted endpoint", async () => {
     const stateDir = makeStateDir();
     const evilHits: string[] = [];
     const evil = await listenLocal((req, res) => {
@@ -277,7 +309,7 @@ describe("same-origin login endpoints", () => {
     crossOrigin = true;
     const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
     const renewErr = await catchError(quiet.renew());
-    expect(renewErr?.message).toContain("sends logins to another host");
+    expect(renewErr).toBeUndefined();
     expect(evilHits).toEqual([]);
 
     const keyHash = loginIdentityKey(id);

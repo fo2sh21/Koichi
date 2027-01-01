@@ -77,7 +77,12 @@ export async function runGraph(
     }
     withLogWriteRetry("sweepOrphans", () => sweepOrphans(db, runId, { stateDir: opts.stateDir }));
     const handoverSeed = opts.handover
-      ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId, opts.handover!.untilSeq))
+      ? withLogWriteRetry("handover.seed", () =>
+          buildHandoverSeed(db, opts.handover!.fromRunId, opts.handover!.untilSeq, {
+            stateDir: opts.stateDir,
+            projectRoot: opts.projectRoot,
+          }),
+        )
       : null;
     if (handoverSeed && opts.handover) {
       const carried = undeliveredInput(db, opts.stateDir, opts.handover.fromRunId, opts.handover.untilSeq);

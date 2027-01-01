@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendEvent, scrubSecrets } from "../../core/event-log.ts";
 import { clip, scrubText, toolTitle } from "../project-items.ts";
-import { readHeld, type HeldCall } from "./held-log.ts";
+import { isHeldHookQuestion, readHeld, type HeldCall } from "./held-log.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import type { SessionRecord } from "./store.ts";
 import { readProposalArgs, type SessionDeps } from "./turns.ts";
@@ -47,7 +47,9 @@ export function heldNote(deps: SessionDeps, session: SessionRecord, runId: strin
       )
       .get(session.sessionId, runId) as { seq: number | null } | null;
     const after = since?.seq ?? -1;
-    const news = readHeld(deps.db, session.sessionId).filter((c) => (c.answer?.seq ?? -1) > after || (c.startedSeq ?? -1) > after);
+    const news = readHeld(deps.db, session.sessionId).filter(
+      (c) => !isHeldHookQuestion(c) && ((c.answer?.seq ?? -1) > after || (c.startedSeq ?? -1) > after),
+    );
     if (news.length === 0) return undefined;
     const lines = news.map((c) => {
       const title = toolTitle(c.tool, readProposalArgs(deps.db, c.proposalId)?.args ?? {});

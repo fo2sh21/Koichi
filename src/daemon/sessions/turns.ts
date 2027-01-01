@@ -12,6 +12,9 @@ import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
 import { createSessionMcp, loadMcpConfigForProject, reportMcpWarnings } from "../../runtime/mcp-home.ts";
+import { openEngineHooksForProject } from "../../runtime/hooks-home.ts";
+import { openEngineLspForProject } from "../../runtime/lsp-home.ts";
+import { abortSessionSettleJanitor, hookWarningSetFor, notifyQuestion, notifyTurnDone, settleAndNotifyTurnDone } from "./hook-turns.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
 import type { OutsideApprovals } from "../../outside/approvals.ts";
@@ -158,6 +161,25 @@ function ensureSessionMcp(
   return { mcp: session.mcp, registry };
 }
 
+function sessionHooks(deps: SessionDeps, session: SessionRecord) {
+  return openEngineHooksForProject({
+    stateDir: deps.stateDir,
+    projectRoot: session.projectRoot,
+    ...(deps.outsideApprovals ? { approvals: deps.outsideApprovals } : {}),
+    ...(deps.outsideLauncher ? { launcher: deps.outsideLauncher } : {}),
+    seenWarnings: hookWarningSetFor(session),
+    onWarning: (w) => console.warn(sanitizeCliText(w)),
+  });
+}
+
+function sessionLsp(deps: SessionDeps, session: SessionRecord) {
+  return openEngineLspForProject({
+    stateDir: deps.stateDir,
+    projectRoot: session.projectRoot,
+    onWarning: (w) => console.warn(sanitizeCliText(w)),
+  });
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
@@ -166,6 +188,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended, refreshOpts);
     const { guides, registry: guideReg } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
     const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+    const hooks = sessionHooks(deps, session);
+    const lsp = sessionLsp(deps, session);
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
     return {
       mode: execMode(session),
@@ -179,6 +203,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
       skills,
       ...(guides ? { guides } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(hooks ? { hooks } : {}),
+      ...(lsp ? { lsp } : {}),
       attended,
       outsideRootPolicy,
       scratchDir,
@@ -195,6 +221,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     live.op.guides ? { guides: live.op.guides, definedIn: live.op.userConfigPath ?? "" } : null,
   );
   const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+  const hooks = sessionHooks(deps, session);
+  const lsp = sessionLsp(deps, session);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
@@ -210,6 +238,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     skills,
     ...(guides ? { guides } : {}),
     ...(mcp ? { mcp } : {}),
+    ...(hooks ? { hooks } : {}),
+    ...(lsp ? { lsp } : {}),
     attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
@@ -361,7 +391,13 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
       session.turn = null;
       // Queued messages wait for the next one: starting them here could spend past a stop or hit the same busy project.
       restoreUnsent(deps, session, turn);
+      if (!turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+        notifyTurnDone(session, turn.execBase.hooks, "failed");
+      }
       return;
+    }
+    if (!turn.stopping && !turn.controller.signal.aborted && turn.pendingAsk) {
+      notifyQuestion(deps, session, turn.execBase.hooks, runId, turn.pendingAsk);
     }
     applySessionAllow(deps, session);
     return;
@@ -383,6 +419,15 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     } catch (e) {
       console.error(`follow-up turn failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+  if (!restored && outcome.status !== "interrupted" && !turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+    const turnMode = turn.execBase.mode === "plan" ? "plan" : "build";
+    const nowMode = execMode(session);
+    settleAndNotifyTurnDone(deps, session, turn.execBase.hooks, runId, outcome.status, {
+      mode: turnMode === "plan" || nowMode === "plan" ? "plan" : "build",
+      allowedRoots: turn.execBase.outsideRootPolicy?.allowedRoots,
+      harnessRoot: turn.execBase.harnessRoot,
+    });
   }
   if (failed) throw failure;
 }
@@ -444,6 +489,9 @@ async function runTurn(
         session.turn = null;
       }
       restoreUnsent(deps, session, turn);
+      if (!turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+        notifyTurnDone(session, turn.execBase.hooks, "error");
+      }
     }
   } finally {
     reportMcpWarnings(session.mcp, (w) => console.warn(sanitizeCliText(w)));
@@ -524,7 +572,10 @@ export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): P
 export function interruptTurn(deps: SessionDeps, sessionId: string): void {
   const session = requireSession(deps, sessionId);
   const turn = session.turn;
-  if (!turn) throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
+  if (!turn) {
+    if (abortSessionSettleJanitor(session)) return;
+    throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
+  }
   turn.controller.abort();
   if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
     endPausedRun(deps, turn.runId, { reason: "interrupted" }, "user");

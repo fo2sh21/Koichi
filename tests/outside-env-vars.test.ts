@@ -148,4 +148,101 @@ describe("loader environment variables", () => {
 
     expect(() => look({ DATA_DIR: "./data" }, "user")).not.toThrow();
   });
+
+  test("hashes extensionless and quoted semicolon loader paths and accepts non-path preloads", () => {
+    const spaceDir = join(base, "dir with spaces");
+    const semiDir = join(base, "dir;semi");
+    mkdirSync(spaceDir, { recursive: true });
+    mkdirSync(semiDir, { recursive: true });
+    const noExt = join(spaceDir, "preload-noext.js");
+    const semi = join(semiDir, "preload.js");
+    writeFileSync(noExt, "v1");
+    writeFileSync(semi, "v1");
+
+    const cases: Array<{ env: Record<string, string>; file: string }> = [
+      { env: { NODE_OPTIONS: `--require "${noExt.replace(/\.js$/, "")}"` }, file: noExt },
+      { env: { BUN_OPTIONS: `--preload "${noExt.replace(/\.js$/, "")}"` }, file: noExt },
+      { env: { NODE_OPTIONS: `--require "${semi}"` }, file: semi },
+      { env: { BUN_OPTIONS: `--preload="${semi}"` }, file: semi },
+    ];
+    if (process.platform !== "win32") {
+      const colonDir = join(base, "dir:colon");
+      mkdirSync(colonDir, { recursive: true });
+      const colon = join(colonDir, "preload.js");
+      writeFileSync(colon, "v1");
+      cases.push({ env: { NODE_OPTIONS: `--require "${colon}"` }, file: colon });
+    }
+    for (const c of cases) {
+      writeFileSync(c.file, "v1");
+      const first = look(c.env, "user");
+      writeFileSync(c.file, "v2");
+      const second = look(c.env, "user");
+      expect(second.hash).not.toBe(first.hash);
+      writeFileSync(c.file, "v1");
+    }
+
+    expect(() => look({ NODE_OPTIONS: "-r ts-node/register" }, "user")).not.toThrow();
+    expect(() => look({ BUN_OPTIONS: "--preload ts-node/register" }, "user")).not.toThrow();
+  });
+
+  test("a loader variable naming an existing folder hashes its files and warns once", () => {
+    const lib = join(proj, "lib");
+    mkdirSync(lib, { recursive: true });
+    const helper = join(lib, "helper.js");
+    writeFileSync(helper, "module.exports = 1;\n");
+    const label = realpathSync.native(lib).replaceAll("\\", "/");
+    const first = look({ NODE_PATH: lib }, "user");
+    expect(first.warnings).toEqual(["variable NODE_PATH can load extra code or settings"]);
+    expect(first.parts[`file ${label}/helper.js`]).toBeDefined();
+    writeFileSync(helper, "module.exports = 2;\n");
+    const second = look({ NODE_PATH: lib }, "user");
+    expect(second.hash).not.toBe(first.hash);
+    expect(second.codeHash).not.toBe(first.codeHash);
+  });
+
+  test("parses quoted and escaped paths with spaces in env values and rejects unclosed quotes", () => {
+    const spaceDir = join(base, "dir with spaces");
+    mkdirSync(spaceDir, { recursive: true });
+    const preload = join(spaceDir, "preload.js");
+    const preloadUrl = pathToFileURL(preload).href;
+
+    const forms = [
+      `--require "${preload}"`,
+      `--require="${preload}"`,
+      `--require '${preload}'`,
+      `--import "${preloadUrl}"`,
+      `--import="${preloadUrl}"`,
+      `"--require \\"${preload}\\""`,
+    ];
+    for (const nodeOpts of forms) {
+      writeFileSync(preload, "v1");
+      const first = look({ NODE_OPTIONS: nodeOpts }, "user");
+      expect(first.pins.some((p) => p.includes("preload.js"))).toBe(true);
+      writeFileSync(preload, "v2");
+      const second = look({ NODE_OPTIONS: nodeOpts }, "user");
+      expect(second.hash).not.toBe(first.hash);
+    }
+
+    for (const bad of [`--require "${preload}`, `--require '${preload}`, `--require="${preload}`]) {
+      expect(() => look({ NODE_OPTIONS: bad }, "user")).toThrow("unclosed quote");
+    }
+
+    expect(() => look({ MSG: "don't stop" }, "project")).not.toThrow();
+    expect(() => look({ DB_PASSWORD: 'a"b', NOTE: "the boys' room" }, "project")).not.toThrow();
+
+    const quoteName = join(proj, "it'.js");
+    writeFileSync(quoteName, "v1");
+    const literal = `--require ${quoteName} --title 'x`;
+    const beforeQuote = look({ NODE_OPTIONS: literal }, "user").hash;
+    writeFileSync(quoteName, "v2");
+    expect(look({ NODE_OPTIONS: literal }, "user").hash).not.toBe(beforeQuote);
+
+    const plainPreload = join(proj, "preload.js");
+    writeFileSync(plainPreload, "plain-v1");
+    const unquoted = look({ NODE_OPTIONS: `--require ${plainPreload}` }, "user");
+    expect(Object.keys(unquoted.parts).some((k) => k.includes('"') || k.includes("'"))).toBe(false);
+    expect(unquoted.pins.filter((p) => p.includes("preload.js"))).toHaveLength(1);
+    const sameUnquoted = look({ NODE_OPTIONS: `--require ${plainPreload}` }, "user");
+    expect(sameUnquoted.hash).toBe(unquoted.hash);
+  });
 });

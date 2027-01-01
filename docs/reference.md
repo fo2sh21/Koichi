@@ -51,6 +51,7 @@ MCP servers are programs on this computer or HTTPS servers that offer tools to K
 | `mcp.servers.<name>.command` | user, project, local | Program to start. Names use lowercase letters, digits and single hyphens, up to 32 characters. |
 | `mcp.servers.<name>.args` | user, project, local | List of text arguments for a program server. |
 | `mcp.servers.<name>.env` | user, project, local | Variables for a program server. `${NAME}` is filled in at start from your own environment. Names starting with `KOICHI_` are refused. |
+| `mcp.servers.<name>.code` | user, project, local | List of 1 to 20 files or folders to check as code for a program server. Relative paths start in the project folder. Refused for a `url` server; a missing or unreadable path makes the server broken. |
 | `mcp.servers.<name>.url` | user, project, local | Address of an HTTPS MCP server. `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name, password or `${...}` placeholder in the address is refused. |
 | `mcp.servers.<name>.headers` | user, project, local | Optional header lines for a `url` server, up to 50 entries of at most 8 KB each. `${NAME}` is filled from your environment when Koichi connects. Headers Koichi sets itself are refused. An `Authorization` header means Koichi does not use its own login for that server. |
 | `mcp.servers.<name>.type` | user, project, local | `"stdio"` with a command, or `"http"` / `"streamable-http"` with a url; optional. The old `"sse"` type is refused. Other values give a warning and are ignored. |
@@ -61,6 +62,8 @@ MCP servers are programs on this computer or HTTPS servers that offer tools to K
 A project file never replaces a user server with the same name. Project servers in an untrusted folder are still read, but as unapproved servers: nothing starts until you approve them. Unknown keys give a warning and are ignored.
 
 For a `url` server, sign in with `koichi mcp login <server>` after approval and remove the stored login with `koichi mcp logout <server>`. The login is kept in the system keychain; other programs running as the same user can read it. A server on a private network address does not work yet. Servers reached over HTTPS refuse private network addresses, plain HTTP outside loopback, and redirects to another host.
+
+Hooks are set in the `hooks` block of the user config or a project config file; see [Hooks](hooks.md) for the four jobs, every config key, examples, approval, modes and limits.
 
 ## Limits of the command checks
 
@@ -123,3 +126,35 @@ Every measured run used a soft window of 200k or less, and the 100k runs above k
 - `/graph on` and `/graph off`: give the agent the code-graph tools for this session, or take them away, from your next message. An approved project policy file is tied to the set of tools it was approved with, so it stops applying while the set differs; the command tells you when that happens.
 
 A report is shown to you and handed to the agent with your next message, marked as project data. Only a person can run `/graph`, and `on` and `off` need a client that may approve.
+
+## Language server diagnostics
+
+After an edit (`write_file`, `edit_file`, `hashline_edit`), Koichi can ask a language server for new errors and warnings and add them to the edit's result. Only problems that were absent before the edit are shown (up to 10, errors first), wrapped in `<untrusted-diagnostics>`.
+
+```json
+{
+  "codeGraph": {
+    "lsp": {
+      "enabled": true,
+      "servers": {
+        "pyright": {
+          "enabled": true,
+          "command": ["/abs/path/to/pyright-langserver", "--stdio"]
+        }
+      }
+    }
+  }
+}
+```
+
+| key | default | effect |
+|---|---|---|
+| `codeGraph.lsp.enabled` | on | Turns language server diagnostics on or off. |
+| `codeGraph.lsp.servers.<name>.enabled` | on for tested servers | Turns one server on or off. Untested servers stay off until enabled in your user config. |
+| `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. For TypeScript, name `tsc.exe` or `tsc.js` itself (version 7 or newer), not `node` with a script, because Koichi reads the version from the named program. |
+
+A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning. If your user config sets `codeGraph.enabled` to `false`, project and local files cannot turn language servers back on.
+
+Language servers never start in untrusted folders, in plan mode, or when the `cmd` permission row is `deny`. In build mode (or when `cmd` is `ask`/`review`), Koichi asks once with a non-blocking approval card and lets the edit finish. `koichi outside list`, `koichi outside approve language-server <name>`, and `koichi outside remove language-server <name>` manage approvals, and `koichi doctor env` reports server status without starting any server.
+
+If you have no TypeScript server of your own, Koichi can use the TypeScript 7 or newer package in the project's `node_modules`. It runs the package's native program directly, only after the folder is trusted. The project's copy is not used when you have your own TypeScript server, even one that is switched off or whose `command` is broken. The approval covers the program's bytes, so a changed copy asks again, and the bytes are checked again before every start.

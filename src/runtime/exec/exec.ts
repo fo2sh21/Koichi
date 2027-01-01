@@ -230,6 +230,11 @@ export async function runExec(args: string[], io: ExecIO): Promise<number> {
         process.off("SIGINT", onSigint);
       } catch {}
     }
+    if (client && sessionId) {
+      try {
+        await client.request("hooks.waitNotify", { sessionId });
+      } catch {}
+    }
     if (client) {
       try {
         await client.close();

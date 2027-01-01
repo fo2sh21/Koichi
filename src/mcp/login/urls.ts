@@ -44,12 +44,60 @@ export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopbac
   return url;
 }
 
-export function assertSameOriginEndpoint(issuerUrl: URL, endpointUrl: URL): void {
-  if (endpointUrl.origin !== issuerUrl.origin) {
-    const issuerHost = cleanMessageText(issuerUrl.host);
-    const otherHost = cleanMessageText(endpointUrl.host);
-    throw new Error(`Login refused: the login service ${issuerHost} sends logins to another host (${otherHost}).`);
+const MAX_STORED_LOGIN_ORIGINS = 32;
+
+export function originOfLoginUrl(value: string | URL | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return new URL(value instanceof URL ? value.href : value).origin;
+  } catch {
+    return undefined;
   }
+}
+
+function isExactOrigin(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_LOGIN_URL_BYTES) return false;
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
+
+export function storedLoginOrigins(issuer: string, origins: unknown): ReadonlySet<string> {
+  const issuerOrigin = originOfLoginUrl(issuer);
+  const fallback = new Set<string>(issuerOrigin ? [issuerOrigin] : []);
+  if (!Array.isArray(origins) || origins.length === 0 || origins.length > MAX_STORED_LOGIN_ORIGINS) return fallback;
+  const allowed = new Set<string>();
+  for (const raw of origins) {
+    if (!isExactOrigin(raw)) return fallback;
+    allowed.add(raw);
+  }
+  if (!issuerOrigin || !allowed.has(issuerOrigin)) return fallback;
+  return allowed;
+}
+
+export function hostsFromOrigins(origins: readonly string[]): string[] {
+  const hosts: string[] = [];
+  const seen = new Set<string>();
+  for (const origin of origins) {
+    let host: string;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      continue;
+    }
+    if (seen.has(host)) continue;
+    seen.add(host);
+    hosts.push(host);
+  }
+  return hosts;
+}
+
+export function assertLoginOriginAllowed(url: URL, allowed: ReadonlySet<string>): void {
+  if (allowed.has(url.origin)) return;
+  const host = cleanMessageText(url.host);
+  throw new Error(`Login refused: the login server tried to use the host ${host}, which was not shown before you agreed.`);
 }
 
 export function assertResourceMatchesServer(serverUrl: URL, resource: string): URL {

@@ -4,9 +4,10 @@ import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { readRun } from "../../core/event-log.ts";
 import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts";
+import { hookChangedProblemReason, parseHookChangedEvent, resolveHookChangedAbs } from "../../core/store/hook-changes.ts";
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { hashCanonicalPath } from "../../tools/paths.ts";
+import { hashCanonicalPath, rootRealOf, verifyRestorePathChain } from "../../tools/paths.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 
 export function laterRunRestoreBlocked(abs: string, reason: string): Error {
@@ -20,14 +21,39 @@ export function restoreLaterRunWrites(opts: {
   stateDir: string | undefined;
   registry: ToolRegistry;
   untilSeq?: number;
+  allowedRoots?: readonly string[];
 }): string[] {
   const registry = opts.registry;
   const first = new Map<string, { existedBefore: boolean; backupBlobRef: string | null }>();
-  const latestPost = new Map<string, string>();
+  const latestPost = new Map<string, string | null>();
   const fromPaths = new Set<string>();
+  let manifest: ReturnType<typeof loadCheckpointManifest> | null = null;
   for (const e of readRun(opts.db, opts.runId)) {
-    if (e.kind !== "tool.result") continue;
     if (opts.untilSeq !== undefined && e.seq >= opts.untilSeq) continue;
+    if (e.kind === "hook.changed") {
+      if (e.actor !== "kernel") continue;
+      const parsed = parseHookChangedEvent(e, { stateDir: opts.stateDir });
+      if (!parsed) continue;
+      manifest ??= loadCheckpointManifest(opts.stateDir, opts.manifestRef);
+      if (parsed.truncated || parsed.incomplete) {
+        throw laterRunRestoreBlocked(
+          manifest.projectRootReal,
+          `hook.changed (event ${parsed.eventId}) ${hookChangedProblemReason(parsed)}; file state is unknown`,
+        );
+      }
+      for (const file of parsed.files) {
+        const abs = resolveHookChangedAbs(manifest.projectRootReal, file);
+        if (!abs) {
+          throw laterRunRestoreBlocked(file.path, `hook.changed (event ${parsed.eventId}) contained unsafe path`);
+        }
+        if (!first.has(abs)) {
+          first.set(abs, { existedBefore: file.created !== true, backupBlobRef: null });
+        }
+        latestPost.set(hashCanonicalPath(abs), file.postSha256);
+      }
+      continue;
+    }
+    if (e.kind !== "tool.result") continue;
     let p: Record<string, unknown>;
     try {
       p = JSON.parse(e.payload) as Record<string, unknown>;
@@ -47,7 +73,7 @@ export function restoreLaterRunWrites(opts: {
           backupBlobRef: typeof out.backupBlobRef === "string" ? (out.backupBlobRef as string) : null,
         });
       }
-      if (abs !== "") latestPost.set(abs, out.postSha256 as string);
+      if (abs !== "") latestPost.set(hashCanonicalPath(abs), out.postSha256 as string);
     }
     if (typeof out.fromAbs === "string") {
       const from = unscrubHomeDir(out.fromAbs);
@@ -55,8 +81,22 @@ export function restoreLaterRunWrites(opts: {
     }
   }
   if (first.size === 0 && fromPaths.size === 0) return [];
-  const manifest = loadCheckpointManifest(opts.stateDir, opts.manifestRef);
+  manifest ??= loadCheckpointManifest(opts.stateDir, opts.manifestRef);
   const byHash = new Map(manifest.entries.map((entry) => [entry.absHash, entry]));
+  const allRootReals = [
+    manifest.projectRootReal,
+    ...(opts.allowedRoots ?? []).map((r) => rootRealOf(r)).filter((x): x is string => Boolean(x)),
+  ];
+  const checkPathChain = (abs: string): void => {
+    const chain = verifyRestorePathChain(allRootReals, abs);
+    if (!chain.ok) throw laterRunRestoreBlocked(abs, chain.reason);
+  };
+  for (const abs of first.keys()) checkPathChain(abs);
+  for (const abs of fromPaths) {
+    if (first.has(abs)) continue;
+    const entry = byHash.get(hashCanonicalPath(abs));
+    if (entry?.existed && entry.blobRef && !existsSync(abs)) checkPathChain(abs);
+  }
   const restored: string[] = [];
   const diskSha = (abs: string): string | null => {
     try {
@@ -67,46 +107,52 @@ export function restoreLaterRunWrites(opts: {
       return null;
     }
   };
-  const restoreBytes = (abs: string, blobRef: string): void => {
-    const buf = readBlob(opts.stateDir, blobRef);
-    writeTmpThenRename(join(dirname(abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), abs, buf, 0o644);
-  };
+  const ops: Array<{ kind: "unlink"; abs: string } | { kind: "write"; abs: string; blobRef: string }> = [];
   for (const [abs, seed] of first) {
-    const wantUnlink = (() => {
-      const entry = byHash.get(hashCanonicalPath(abs));
-      if (entry) return entry.existed ? false : true;
-      return !seed.existedBefore;
-    })();
+    const absHash = hashCanonicalPath(abs);
+    const expectedPost = latestPost.get(absHash);
+    const entry = byHash.get(absHash);
+    const wantUnlink = entry ? !entry.existed : !seed.existedBefore;
     if (wantUnlink) {
       if (existsSync(abs)) {
         const now = diskSha(abs);
         if (now === null) throw laterRunRestoreBlocked(abs, "path is not a regular file");
-        if (now !== latestPost.get(abs)) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
-        unlinkSync(abs);
+        if (expectedPost === null || now !== expectedPost) {
+          throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
+        }
+        ops.push({ kind: "unlink", abs });
       }
       restored.push(abs);
       continue;
     }
-    const entry = byHash.get(hashCanonicalPath(abs));
-    const now = diskSha(abs);
-    if (now === null) throw laterRunRestoreBlocked(abs, "externally deleted before restore");
-    if (now !== latestPost.get(abs)) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
-    if (entry?.existed && entry.blobRef) {
-      restoreBytes(abs, entry.blobRef);
-    } else if (seed.backupBlobRef) {
-      restoreBytes(abs, seed.backupBlobRef);
+    if (expectedPost === null) {
+      if (existsSync(abs)) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
     } else {
-      throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
+      const now = diskSha(abs);
+      if (now === null) throw laterRunRestoreBlocked(abs, "externally deleted before restore");
+      if (now !== expectedPost) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
     }
+    let blobRef: string | null = null;
+    if (entry?.existed && entry.blobRef) blobRef = entry.blobRef;
+    else if (seed.backupBlobRef) blobRef = seed.backupBlobRef;
+    if (blobRef === null) throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
+    readBlob(opts.stateDir, blobRef);
+    ops.push({ kind: "write", abs, blobRef });
     restored.push(abs);
   }
   for (const abs of fromPaths) {
     if (first.has(abs)) continue;
     const entry = byHash.get(hashCanonicalPath(abs));
     if (entry?.existed && entry.blobRef && !existsSync(abs)) {
-      restoreBytes(abs, entry.blobRef);
+      readBlob(opts.stateDir, entry.blobRef);
+      ops.push({ kind: "write", abs, blobRef: entry.blobRef });
       restored.push(abs);
     }
+  }
+  for (const op of ops) {
+    checkPathChain(op.abs);
+    if (op.kind === "unlink") unlinkSync(op.abs);
+    else writeTmpThenRename(join(dirname(op.abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), op.abs, readBlob(opts.stateDir, op.blobRef), 0o644);
   }
   return restored;
 }
