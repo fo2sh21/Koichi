@@ -119,3 +119,26 @@ export function createParsePool(opts: { workers?: number; timeoutMs?: number; id
     },
   };
 }
+
+let shared: { pool: ParsePool; users: number } | undefined;
+
+/** One pool for every project in the process. Closing ends only the caller's use of it; the last one out stops the workers. */
+export function sharedParsePool(): ParsePool {
+  const lease = (shared ??= { pool: createParsePool(), users: 0 });
+  lease.users++;
+  let closed = false;
+  return {
+    workers: lease.pool.workers,
+    get live() {
+      return lease.pool.live;
+    },
+    parse: (lang, text) => (closed ? Promise.reject(new Error("parse pool closed")) : lease.pool.parse(lang, text)),
+    close() {
+      if (closed) return;
+      closed = true;
+      if (--lease.users > 0) return;
+      shared = undefined;
+      lease.pool.close();
+    },
+  };
+}

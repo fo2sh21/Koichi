@@ -4,7 +4,7 @@ import { relOf } from "./eligible.ts";
 import { changedSince, reindexPaths, type RefreshStats } from "./fresh.ts";
 import { indexRepo, type IndexStats } from "./indexer.ts";
 import { canonical } from "./listing.ts";
-import { createParsePool, type ParsePool } from "./pool.ts";
+import { createParsePool, type ParsePool, sharedParsePool } from "./pool.ts";
 import { openIndex } from "./schema.ts";
 
 export interface ServiceOpts {
@@ -36,7 +36,7 @@ export class IndexService {
     this.db = db;
     this.path = path;
     this.opts = opts;
-    this.pool = createParsePool({ workers: opts.workers });
+    this.pool = opts.workers === undefined ? sharedParsePool() : createParsePool({ workers: opts.workers });
   }
 
   static open(root: string, opts: ServiceOpts): IndexService {

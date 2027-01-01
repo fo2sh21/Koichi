@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eligibilityChecker } from "../../src/index/eligible.ts";
+import { defaultWorkers, sharedParsePool } from "../../src/index/pool.ts";
 import { IndexService } from "../../src/index/service.ts";
 
 const dirs: string[] = [];
@@ -105,4 +106,27 @@ test("eligibility follows ignore files, floor paths and languages", () => {
     [".koichi/t.ts", null],
     ["missing.ts", null],
   ]);
+});
+
+test("projects share one set of parse workers, and closing one project leaves the others working", async () => {
+  const { root, state } = setup(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`p${i % 2}/f${i}.ts`, `export function f${i}() {}\n`])));
+  const [a, b] = ["p0", "p1"].map((p) => IndexService.open(join(root, p), { stateDir: state })) as [IndexService, IndexService];
+  services.push(a, b);
+  const pool = sharedParsePool();
+  try {
+    expect(await Promise.all([a.refresh(), b.refresh()])).toMatchObject([{ indexed: 4 }, { indexed: 4 }]);
+    expect(pool.live).toBeGreaterThan(0);
+    expect(pool.live).toBeLessThanOrEqual(defaultWorkers());
+  } finally {
+    pool.close();
+  }
+  await a.close();
+  put(join(root, "p1"), "late.ts", "export function late() {}\n");
+  b.hint(null);
+  expect(await b.refresh()).toMatchObject({ indexed: 1, refused: 0 });
+  await b.close();
+  const c = IndexService.open(join(root, "p0"), { stateDir: state });
+  services.push(c);
+  put(join(root, "p0"), "late.ts", "export function late() {}\n");
+  expect(await c.refresh()).toMatchObject({ indexed: 1, refused: 0 });
 });
