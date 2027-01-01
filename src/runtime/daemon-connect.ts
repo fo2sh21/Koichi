@@ -7,11 +7,23 @@ import { isCompiled } from "./compiled.ts";
 import { KOICHI_VERSION } from "./version.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { daemonLogPath } from "../daemon/daemon-log.ts";
-import { readDaemonEndpoint } from "../daemon/endpoint.ts";
+import { isDaemonLockRecordLive, readDaemonLockRecord, type DaemonLockRecord } from "../daemon/lock.ts";
 import type { Credential } from "../daemon/auth/credential.ts";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: KOICHI_VERSION, kind: "agent" };
+const WAIT_LIMIT_MS = 120000;
+const NOTE_AFTER_MS = 3000;
+const HOLDER_UNRESPONSIVE_MS = 15000;
+const POLL_MS = 100;
+
+export class DaemonConnectError extends Error {}
+
+export interface DaemonConnectOptions {
+  readonly now?: () => number;
+  readonly spawn?: typeof spawn;
+  readonly delay?: (ms: number) => Promise<void>;
+}
 
 function serveArgv(extra: readonly string[]): string[] {
   if (isCompiled()) return ["serve", ...extra];
@@ -22,12 +34,28 @@ function rethrowAuthError(e: unknown): void {
   if (e instanceof ClientRpcError && e.code !== ERROR_CODES.not_found) throw e;
 }
 
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function readLiveHolder(stateDir: string | undefined): DaemonLockRecord | null {
+  const found = readDaemonLockRecord(stateDir);
+  if (found === null) return null;
+  return isDaemonLockRecordLive(found.record) ? found.record : null;
+}
+
+function childError(state: { spawnError: Error | null }): Error | null {
+  return state.spawnError;
+}
+
 export async function connectDaemon(
   stateDir: string | undefined,
   noDaemon: boolean,
   credential: Credential | undefined,
   onChild: (child: ChildProcess) => void,
   info: ClientInfo = CLIENT_INFO,
+  onNote?: (message: string) => void,
+  options: DaemonConnectOptions = {},
 ): Promise<DaemonClient> {
   if (noDaemon) {
     const child = spawn(process.execPath, serveArgv(["--stdio", "--state-dir", stateDir ?? defaultStateDir()]), {
@@ -39,7 +67,7 @@ export async function connectDaemon(
       try {
         child.kill();
       } catch {}
-      throw new Error("exec: failed to start private daemon");
+      throw new DaemonConnectError("Could not start a private Koichi (--no-daemon).");
     }
     if (credential !== undefined) {
       return connectStreams(child.stdout, child.stdin, info, { credential });
@@ -57,25 +85,86 @@ export async function connectDaemon(
   } catch (e) {
     rethrowAuthError(e);
   }
-  const child = spawn(
-    process.execPath,
-    serveArgv(["--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"]),
-    { detached: true, stdio: "ignore" },
-  );
-  child.on("error", () => undefined);
+  const now = options.now ?? Date.now;
+  const delay =
+    options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const spawnFn = options.spawn ?? spawn;
+  const logPath = daemonLogPath(stateDir);
+  const waitStart = now();
+  const deadline = waitStart + WAIT_LIMIT_MS;
+  let child: ChildProcess;
+  try {
+    child = spawnFn(
+      process.execPath,
+      serveArgv(["--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"]),
+      { detached: true, stdio: "ignore" },
+    );
+  } catch (e) {
+    throw new DaemonConnectError(
+      `Could not start Koichi's background process: ${errorMessage(e)}. Check the log at ${logPath}.`,
+    );
+  }
+  const childState: { exited: boolean; spawnError: Error | null } = { exited: false, spawnError: null };
+  const onExit = (): void => {
+    childState.exited = true;
+  };
+  const onError = (e: Error): void => {
+    childState.spawnError = e;
+    childState.exited = true;
+  };
+  child.on("error", onError);
+  child.once("exit", onExit);
   child.unref();
-  const deadline = Date.now() + 10000;
-  for (;;) {
-    if (readDaemonEndpoint(stateDir) !== null) {
-      try {
-        return await connectLocal({ stateDir }, info);
-      } catch (e) {
-        rethrowAuthError(e);
+  let noted = false;
+  try {
+    for (;;) {
+      const current = now();
+      if (!noted && current - waitStart >= NOTE_AFTER_MS) {
+        noted = true;
+        try {
+          onNote?.("Koichi is starting its background process");
+        } catch {}
       }
+      const spawnError = childError(childState);
+      if (spawnError !== null) {
+        throw new DaemonConnectError(
+          `Could not start Koichi's background process: ${spawnError.message}. Check the log at ${logPath}.`,
+        );
+      }
+      let holder = readLiveHolder(stateDir);
+      if (holder === null && childState.exited) {
+        holder = readLiveHolder(stateDir);
+        if (holder === null) {
+          throw new DaemonConnectError(`Koichi stopped while starting. Check the log at ${logPath} and try again.`);
+        }
+      }
+      if (holder !== null) {
+        try {
+          return await connectLocal({ stateDir }, info);
+        } catch (e) {
+          rethrowAuthError(e);
+        }
+      }
+      const after = now();
+      if (
+        holder !== null &&
+        childState.exited &&
+        typeof holder.createdAtMs === "number" &&
+        Number.isFinite(holder.createdAtMs) &&
+        after - holder.createdAtMs >= HOLDER_UNRESPONSIVE_MS
+      ) {
+        throw new DaemonConnectError(
+          `Koichi is running but not answering. Close the stuck background process and try again; its log is at ${logPath}.`,
+        );
+      }
+      if (after >= deadline) {
+        throw new DaemonConnectError(`Koichi did not start in time. Check the log at ${logPath} and try again.`);
+      }
+      await delay(POLL_MS);
     }
-    if (Date.now() >= deadline) {
-      throw new Error(`exec: could not connect to daemon; its log is at ${daemonLogPath(stateDir)}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  } finally {
+    child.off("exit", onExit);
+    child.off("error", onError);
+    child.on("error", () => undefined);
   }
 }

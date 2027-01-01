@@ -195,9 +195,18 @@ export async function runExec(args: string[], io: ExecIO): Promise<number> {
   let sessionId: string | null = null;
   let onSigint: (() => void) | null = null;
   try {
-    client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
-      childRef.child = c;
-    });
+    client = await connectDaemon(
+      opts.stateDir,
+      opts.noDaemon,
+      credential,
+      (c) => {
+        childRef.child = c;
+      },
+      undefined,
+      (message) => {
+        io.stderr(`${message}\n`);
+      },
+    );
     const created = await client.request<{ session: { sessionId: string } }>("sessions.create", {
       projectRoot: opts.projectRoot,
       mode: opts.mode,

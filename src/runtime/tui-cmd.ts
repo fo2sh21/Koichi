@@ -121,12 +121,20 @@ export async function runTuiCommand(args: string[]): Promise<number> {
   const childRef: { child: ChildProcess | null } = { child: null };
   let client: DaemonClient;
   try {
-    client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
-      childRef.child = c;
-    }, TUI_CLIENT);
+    client = await connectDaemon(
+      opts.stateDir,
+      opts.noDaemon,
+      credential,
+      (c) => {
+        childRef.child = c;
+      },
+      TUI_CLIENT,
+      (message) => {
+        process.stderr.write(`${message}\n`);
+      },
+    );
   } catch (e) {
     process.stderr.write(`koichi: could not start or reach the daemon: ${e instanceof Error ? e.message : String(e)}\n`);
-    process.stderr.write("hint: check --state-dir, or stop another daemon that may already be running\n");
     if (childRef.child) {
       try {
         childRef.child.kill();
