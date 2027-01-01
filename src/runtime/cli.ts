@@ -636,7 +636,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             });
           }
           return outcome;
-        });
+        }, { lsp: setup.execOpts.lsp });
       } finally {
         reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
         reportHookWarnings(setup.execOpts.hooks, (w) => console.error(sanitizeCliText(w)));
@@ -761,7 +761,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             });
           }
           return outcome;
-        });
+        }, { lsp: resumeLsp });
       } finally {
         reportMcpWarnings(resumeMcp, warnResumeMcp);
         reportHookWarnings(resumeHooks, warnResumeMcp);
@@ -891,6 +891,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             ...(sliceLsp ? { lsp: sliceLsp } : {}),
             ...(signal ? { signal } : {}),
           }),
+          { lsp: sliceLsp },
         );
       } finally {
         reportHookWarnings(sliceHooks, warnSlice);

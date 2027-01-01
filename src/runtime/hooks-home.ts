@@ -4,9 +4,11 @@ import type { EngineHooks } from "../graph/engine/hook-guard.ts";
 import { HookSet } from "../hooks/set.ts";
 import { notifyWaitLimitMs, sendNotify, type NotifyEvent } from "../hooks/notify.ts";
 import type { HookJob } from "../hooks/types.ts";
+import { closeLanguageServers } from "../index/lsp/manager.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
+import type { EngineLsp } from "./lsp-home.ts";
 
 export interface OpenEngineHooksOptions {
   stateDir: string;
@@ -178,15 +180,79 @@ export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> 
   await closing;
 }
 
+export interface SignalCleanupTarget {
+  on(signal: "SIGINT" | "SIGTERM", listener: () => void): void;
+  off(signal: "SIGINT" | "SIGTERM", listener: () => void): void;
+  kill(signal: "SIGINT" | "SIGTERM"): void;
+}
+
+const PROCESS_SIGNAL_TARGET: SignalCleanupTarget = {
+  on: (signal, listener) => {
+    process.on(signal, listener);
+  },
+  off: (signal, listener) => {
+    process.off(signal, listener);
+  },
+  kill: (signal) => {
+    process.kill(process.pid, signal);
+  },
+};
+
+export function installSignalCleanup(
+  close: () => Promise<void>,
+  target: SignalCleanupTarget = PROCESS_SIGNAL_TARGET,
+): () => void {
+  const handlers = new Map<"SIGINT" | "SIGTERM", () => void>();
+  let stopping = false;
+  const removeAll = (): void => {
+    for (const [signal, handler] of handlers) target.off(signal, handler);
+    handlers.clear();
+  };
+  const onSignal = (signal: "SIGINT" | "SIGTERM"): void => {
+    if (stopping) return;
+    stopping = true;
+    void Promise.resolve()
+      .then(close)
+      .catch(() => undefined)
+      .finally(() => {
+        removeAll();
+        target.kill(signal);
+      });
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    const handler = (): void => onSignal(signal);
+    handlers.set(signal, handler);
+    target.on(signal, handler);
+  }
+  return removeAll;
+}
+
+export interface RunWithHooksCleanupOptions {
+  lsp?: Pick<EngineLsp, "config"> | undefined;
+  closeLanguageServers?: () => Promise<void>;
+}
+
 export async function runWithHooksCleanup<T>(
   hooks: EngineHooks | undefined,
   fn: (signal?: AbortSignal) => Promise<T>,
+  opts?: RunWithHooksCleanupOptions,
 ): Promise<T> {
-  if (!hooks) return fn(undefined);
+  const closeServers =
+    opts?.lsp?.config.enabled === true ? (opts.closeLanguageServers ?? closeLanguageServers) : undefined;
+  if (!hooks) {
+    if (!closeServers) return fn(undefined);
+    const remove = installSignalCleanup(closeServers);
+    try {
+      return await fn(undefined);
+    } finally {
+      remove();
+    }
+  }
   const controller = new AbortController();
   const stop = (): void => {
     controller.abort();
     void closeHooks(hooks);
+    if (closeServers) void closeServers().catch(() => undefined);
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
