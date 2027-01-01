@@ -52,11 +52,8 @@ export function parseDiagnostic(raw: unknown, file: string): Diagnostic | null {
     if (typeof raw.code === "string") code = raw.code.length > 0 ? raw.code : undefined;
     else if (typeof raw.code === "number" && Number.isFinite(raw.code)) code = String(raw.code);
   }
-  let source: string | undefined;
-  if (raw.source !== undefined && raw.source !== null) {
-    if (typeof raw.source !== "string") return null;
-    source = raw.source.length > 0 ? raw.source : undefined;
-  }
+  const source =
+    typeof raw.source === "string" && raw.source.length > 0 ? raw.source : undefined;
   return {
     file: normalizeDiagnosticFile(file),
     line: start.line + 1,
