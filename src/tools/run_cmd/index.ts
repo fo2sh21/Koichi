@@ -23,7 +23,8 @@ import { channelDenyReason } from "./channel-deny.ts";
 import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
-import { runCmdWriteTargetDetails, walkCommandArgvs } from "./write-targets.ts";
+import { runCmdWriteTargetDetails } from "./write-targets.ts";
+import { wrappedSecretDenyReason } from "./wrapped-secret.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 import { foldCommandOutput, runRunCmd } from "./exec.ts";
 import { DEFAULT_STALL_SECONDS, DEFAULT_TIMEOUT_SECONDS, MAX_LIMIT_SECONDS } from "./limits.ts";
@@ -312,32 +313,9 @@ function checkRunCmd(
         }
       }
     }
-    const seenInner = new Set<string>();
-    let innerDeny: string | null = null;
-    walkCommandArgvs(stage.argv, cwdAbs, (innerArgv, innerCwd) => {
-      if (innerDeny !== null) return;
-      const key = `${innerCwd ?? ""}\0${JSON.stringify(innerArgv)}`;
-      if (seenInner.has(key)) return;
-      seenInner.add(key);
-      const base = innerCwd ?? cwdAbs;
-      const exe = exeBaseOf(innerArgv[0] ?? "");
-      if (exe.length === 0) return;
-      const innerWriteAbs = new Set<string>();
-      for (const t of [...gateWriteTargets(exe, innerArgv as string[]), ...stageWriteTargets(exe, innerArgv as string[])]) {
-        if (t.length === 0 || isWinSlashSwitch(exe, t)) continue;
-        const resolved = resolveOperandAbs(t, base);
-        if (!resolved.criticalMsys) innerWriteAbs.add(resolved.abs);
-      }
-      const innerCandidates = [...stageOperandCandidates(exe, innerArgv), ...gateWriteTargets(exe, innerArgv as string[])];
-      for (const c of innerCandidates) {
-        if (c.length === 0 || isWinSlashSwitch(exe, c)) continue;
-        const resolved = resolveOperandAbs(c, base);
-        if (resolved.criticalMsys) continue;
-        if (memoSecretPath(resolved.abs) && !(innerWriteAbs.has(resolved.abs) && memoPolicyWrite(resolved.abs))) {
-          innerDeny = "secret path refused";
-          return;
-        }
-      }
+    const innerDeny = wrappedSecretDenyReason(stage.argv, cwdAbs, {
+      secretPath: memoSecretPath,
+      policyWrite: memoPolicyWrite,
     });
     if (innerDeny !== null) return { reason: innerDeny };
   }
