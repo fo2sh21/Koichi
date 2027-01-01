@@ -84,6 +84,7 @@ export interface LspManagerOptions {
   readonly maxOpenDocs?: number;
   readonly beforeTimeoutMs?: number;
   readonly afterTimeoutMs?: number;
+  readonly siblingSettleMs?: number;
   readonly startLimitMs?: number;
   readonly shutdownTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
@@ -202,8 +203,9 @@ export function sendDocState(client: LspClient, doc: TrackedDoc): boolean {
   return false;
 }
 
-export function syncOpenDocs(entry: ServerEntry, client: LspClient): void {
+export function syncOpenDocs(entry: ServerEntry, client: LspClient, skipRel?: string): void {
   for (const doc of [...entry.docs.values()]) {
+    if (skipRel !== undefined && doc.rel === skipRel) continue;
     const read = readIndexable(entry.root, doc.rel, { stateDir: entry.spec.stateDir });
     if (!read.ok) {
       closeDoc(entry, client, doc.rel);

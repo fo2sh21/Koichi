@@ -547,4 +547,50 @@ describe("LspManager", () => {
       "a.ts:broke sibling",
     ]);
   });
+
+  test("push mode waits up to siblingSettleMs for delayed sibling pushes and ignores missing pushes", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.py");
+    const fileB = join(root, "b.py");
+    writeFileSync(fileA, "def f(): pass\n");
+    writeFileSync(fileB, "f()\n");
+
+    const mgr = makeManager({ siblingSettleMs: 300 });
+    const spec = makeLaunch(state, ["--mode=push", "--sibling-delay-ms=70"], "pyright");
+    mgr.touch({ server: spec, root, abs: fileA });
+    mgr.touch({ server: spec, root, abs: fileB });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    const tok = await mgr.before({ root, abs: fileA });
+    expect(tok).not.toBeNull();
+    writeFileSync(fileA, "def g(): pass\n# XBAD:b.py:missing import f\n");
+    const res = await mgr.after(tok, { abs: fileA });
+    expect(res?.shown.map((d) => `${d.file}:${d.message}`)).toEqual(["b.py:missing import f"]);
+
+    const tok2 = await mgr.before({ root, abs: fileA });
+    writeFileSync(fileA, "def g(): pass\n# XBAD:b.py:missing import f\n# ok\n");
+    const res2 = await mgr.after(tok2, { abs: fileA });
+    expect(res2?.shown).toEqual([]);
+  });
+
+  test("push mode ignores a sibling push arriving later than siblingSettleMs", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.py");
+    const fileB = join(root, "b.py");
+    writeFileSync(fileA, "def f(): pass\n");
+    writeFileSync(fileB, "f()\n");
+
+    const mgr = makeManager({ siblingSettleMs: 60 });
+    const spec = makeLaunch(state, ["--mode=push", "--sibling-delay-ms=250"], "pyright");
+    mgr.touch({ server: spec, root, abs: fileA });
+    mgr.touch({ server: spec, root, abs: fileB });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    const tok = await mgr.before({ root, abs: fileA });
+    writeFileSync(fileA, "def g(): pass\n# XBAD:b.py:too late\n");
+    const t0 = Date.now();
+    const res = await mgr.after(tok, { abs: fileA });
+    expect(Date.now() - t0).toBeLessThan(220);
+    expect(res?.shown).toEqual([]);
+  });
 });

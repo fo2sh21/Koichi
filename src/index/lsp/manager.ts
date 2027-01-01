@@ -48,6 +48,7 @@ const DEFAULT_MAX_SERVERS = 2;
 const DEFAULT_MAX_OPEN_DOCS = 8;
 const DEFAULT_BEFORE_TIMEOUT_MS = 500;
 const DEFAULT_AFTER_TIMEOUT_MS = 1500;
+const DEFAULT_SIBLING_SETTLE_MS = 300;
 const DEFAULT_START_LIMIT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 500;
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -106,6 +107,7 @@ export class LspManager {
       maxOpenDocs: opts.maxOpenDocs ?? DEFAULT_MAX_OPEN_DOCS,
       beforeTimeoutMs: opts.beforeTimeoutMs ?? DEFAULT_BEFORE_TIMEOUT_MS,
       afterTimeoutMs: opts.afterTimeoutMs ?? DEFAULT_AFTER_TIMEOUT_MS,
+      siblingSettleMs: opts.siblingSettleMs ?? DEFAULT_SIBLING_SETTLE_MS,
       timeoutLimit: opts.consecutiveTimeoutLimit ?? DEFAULT_TIMEOUT_LIMIT,
       hangMs: opts.hangMs ?? DEFAULT_HANG_MS,
       nextTokenId: () => ++this.nextTokenId,

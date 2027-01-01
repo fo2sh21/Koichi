@@ -142,6 +142,14 @@ export class LspClient {
     return this.store.docs.get(this.keyOf(abs))?.changeSeq;
   }
 
+  currentSeq(): number {
+    return this.store.currentSeq();
+  }
+
+  latestPush(abs: string): Diagnostic[] | undefined {
+    return this.store.latestPush(this.keyOf(abs));
+  }
+
   async initialize(): Promise<void> {
     const rootUri = pathToFileURL(this.rootReal).href;
     const result = await this.sendRequest("initialize", {
@@ -202,7 +210,14 @@ export class LspClient {
 
   diagnosticsFor(
     abs: string,
-    opts: { timeoutMs: number; signal?: AbortSignal; expectedVersion?: number; afterSeq?: number; allowCachedPush?: boolean },
+    opts: {
+      timeoutMs: number;
+      signal?: AbortSignal;
+      expectedVersion?: number;
+      afterSeq?: number;
+      allowCachedPush?: boolean;
+      requireAfterSeq?: boolean;
+    },
   ): Promise<DiagnosticQueryResult> {
     if (!this.isReady) return Promise.resolve({ status: "unavailable" });
     if (opts.signal?.aborted) return Promise.resolve({ status: "aborted" });

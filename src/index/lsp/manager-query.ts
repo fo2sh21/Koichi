@@ -21,6 +21,7 @@ export interface QueryConfig {
   readonly maxOpenDocs: number;
   readonly beforeTimeoutMs: number;
   readonly afterTimeoutMs: number;
+  readonly siblingSettleMs: number;
   readonly timeoutLimit: number;
   readonly hangMs: number;
   readonly nextTokenId: () => number;
@@ -153,15 +154,39 @@ export async function runAfter(
   loc: { rel: string; absReal: string },
   input: AfterInput,
 ): Promise<NewDiagnosticsResult | null> {
-  const synced = prepareEdited(entry, client, loc.rel, loc.absReal, cfg.now());
-  if (!synced) return null;
-  if (checkSkippedOrHung(cfg, entry, client, synced.doc.abs)) return null;
+  syncOpenDocs(entry, client, loc.rel);
+  const read = readIndexable(entry.root, loc.rel, { stateDir: entry.spec.stateDir });
+  if (!read.ok) {
+    closeDoc(entry, client, loc.rel);
+    return null;
+  }
+  const doc = trackDoc(entry, loc.rel, loc.absReal, read.text, cfg.now());
+  const isPush = client.mode === "push";
+  const changeSeq = isPush ? client.currentSeq() : 0;
+  const siblingBaselines = new Map<string, { abs: string; content: string; expectedCount: number | undefined; diagnostics: readonly Diagnostic[] }>();
+  if (isPush) {
+    for (const rel of token.scope) {
+      if (rel === doc.rel) continue;
+      const sibDoc = entry.docs.get(rel);
+      const base = token.byFile.get(rel);
+      const expectedCount = token.docVersions.get(rel);
+      if (!sibDoc || !base || sibDoc.changeCount !== expectedCount || sibDoc.text !== base.content) continue;
+      siblingBaselines.set(rel, {
+        abs: sibDoc.abs,
+        content: base.content,
+        expectedCount,
+        diagnostics: client.latestPush(sibDoc.abs) ?? base.diagnostics,
+      });
+    }
+  }
+  const changed = sendDocState(client, doc);
+  if (checkSkippedOrHung(cfg, entry, client, doc.abs)) return null;
   const deadline = cfg.now() + cfg.afterTimeoutMs;
-  const editedRes = await client.diagnosticsFor(synced.doc.abs, {
+  const editedRes = await client.diagnosticsFor(doc.abs, {
     timeoutMs: Math.max(0, deadline - cfg.now()),
     signal: input.signal,
-    expectedVersion: client.versionOf(synced.doc.abs),
-    allowCachedPush: !synced.changed && synced.doc.text === token.editedContent,
+    expectedVersion: client.versionOf(doc.abs),
+    allowCachedPush: !changed && doc.text === token.editedContent,
   });
   if (editedRes.status === "timeout") {
     recordTimeout(entry, cfg.now());
@@ -169,21 +194,48 @@ export async function runAfter(
   }
   if (editedRes.status !== "ok") return null;
   resetTimeouts(entry);
-  const baseEdited = token.byFile.get(synced.doc.rel);
+  const baseEdited = token.byFile.get(doc.rel);
   if (!baseEdited) return null;
   const beforeAll: Diagnostic[] = [...baseEdited.diagnostics];
   const afterAll: Diagnostic[] = [...editedRes.diagnostics];
+
+  if (isPush) {
+    const settleDeadline = Math.min(deadline, cfg.now() + cfg.siblingSettleMs);
+    const remaining = Math.max(0, settleDeadline - cfg.now());
+    if (changed && siblingBaselines.size > 0 && !input.signal?.aborted && remaining > 0) {
+      const settled = await Promise.all(
+        [...siblingBaselines.entries()].map(async ([rel, sib]) => {
+          const res = await client.diagnosticsFor(sib.abs, {
+            timeoutMs: remaining,
+            signal: input.signal,
+            afterSeq: changeSeq,
+            requireAfterSeq: true,
+          });
+          return { rel, sib, res };
+        }),
+      );
+      for (const { rel, sib, res } of settled) {
+        if (res.status !== "ok") continue;
+        const afterDoc = entry.docs.get(rel);
+        if (!afterDoc || afterDoc.changeCount !== sib.expectedCount || afterDoc.text !== sib.content) continue;
+        beforeAll.push(...sib.diagnostics);
+        afterAll.push(...res.diagnostics);
+      }
+    }
+    return newDiagnostics(beforeAll, afterAll, doc.rel);
+  }
+
   for (const rel of token.scope) {
-    if (rel === synced.doc.rel) continue;
+    if (rel === doc.rel) continue;
     if (input.signal?.aborted || cfg.now() >= deadline) break;
-    const doc = entry.docs.get(rel);
+    const sibDoc = entry.docs.get(rel);
     const base = token.byFile.get(rel);
     const expectedCount = token.docVersions.get(rel);
-    if (!doc || !base || doc.changeCount !== expectedCount || doc.text !== base.content) continue;
-    const res = await client.diagnosticsFor(doc.abs, {
+    if (!sibDoc || !base || sibDoc.changeCount !== expectedCount || sibDoc.text !== base.content) continue;
+    const res = await client.diagnosticsFor(sibDoc.abs, {
       timeoutMs: Math.max(0, deadline - cfg.now()),
       signal: input.signal,
-      expectedVersion: client.versionOf(doc.abs),
+      expectedVersion: client.versionOf(sibDoc.abs),
       allowCachedPush: true,
     });
     if (res.status !== "ok") continue;
@@ -192,5 +244,5 @@ export async function runAfter(
     beforeAll.push(...base.diagnostics);
     afterAll.push(...res.diagnostics);
   }
-  return newDiagnostics(beforeAll, afterAll, synced.doc.rel);
+  return newDiagnostics(beforeAll, afterAll, doc.rel);
 }

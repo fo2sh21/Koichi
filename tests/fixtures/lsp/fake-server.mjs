@@ -19,6 +19,7 @@ const cwdOutPath = flagValue("cwd-out");
 const pidOutPath = flagValue("pid-out");
 const countFile = flagValue("count-file");
 const delayAfterInitMs = Number(flagValue("delay-after-init-ms") ?? "0");
+const siblingDelayMs = Number(flagValue("sibling-delay-ms") ?? "0");
 const slowShutdownMs = Number(flagValue("slow-shutdown-ms") ?? "0");
 const slowOn = flagValue("slow-on");
 const slowMs = Number(flagValue("slow-ms") ?? "0");
@@ -197,7 +198,7 @@ function maybeTriggerFault() {
   return false;
 }
 
-function pushFor(uri, version) {
+function pushFor(uri, version, extraDelayMs = 0) {
   if (mode !== "push" && mode !== "push-noversion") return;
   const doc = docs.get(uri);
   if (!doc) return;
@@ -246,7 +247,7 @@ function pushFor(uri, version) {
       });
     }
   };
-  const wait = slowOn && doc.text.includes(slowOn) ? slowMs : delayAfterInitMs;
+  const wait = (slowOn && doc.text.includes(slowOn) ? slowMs : delayAfterInitMs) + extraDelayMs;
   if (wait > 0) setTimeout(emit, wait);
   else emit();
 }
@@ -307,7 +308,7 @@ function handleMessage(msg) {
         pushFor(key, td.version);
         if (nextText.includes("XBAD:")) {
           for (const [otherUri, otherDoc] of docs) {
-            if (otherUri !== key) pushFor(otherUri, otherDoc.version);
+            if (otherUri !== key) pushFor(otherUri, otherDoc.version, siblingDelayMs);
           }
         }
       }

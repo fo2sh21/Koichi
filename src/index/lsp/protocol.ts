@@ -156,6 +156,15 @@ export class DiagnosticStore {
     return cached ? [...cached] : undefined;
   }
 
+  currentSeq(): number {
+    return this.seq;
+  }
+
+  latestPush(key: string): Diagnostic[] | undefined {
+    const push = this.pushes.get(key);
+    return push ? [...push.diagnostics] : undefined;
+  }
+
   recordPush(key: string, version: number | undefined, diagnostics: Diagnostic[]): boolean {
     const doc = this.docs.get(key);
     // Ignore pushes explicitly tagged for a version older than what we sent.
@@ -169,7 +178,14 @@ export class DiagnosticStore {
 
   waitForPush(
     key: string,
-    opts: { timeoutMs: number; signal?: AbortSignal; expectedVersion?: number; afterSeq?: number; allowCachedPush?: boolean },
+    opts: {
+      timeoutMs: number;
+      signal?: AbortSignal;
+      expectedVersion?: number;
+      afterSeq?: number;
+      allowCachedPush?: boolean;
+      requireAfterSeq?: boolean;
+    },
     isAlive: () => boolean,
   ): Promise<DiagnosticQueryResult> {
     const doc = this.docs.get(key);
@@ -178,6 +194,7 @@ export class DiagnosticStore {
     const current = (): PushRecord | null => {
       const push = this.pushes.get(key);
       if (!push) return null;
+      if (opts.requireAfterSeq) return push.seq > afterSeq ? push : null;
       if (push.version !== undefined) {
         if (expectedVersion !== undefined && push.version < expectedVersion) return null;
         if (!opts.allowCachedPush && expectedVersion === undefined && push.seq <= afterSeq) return null;
