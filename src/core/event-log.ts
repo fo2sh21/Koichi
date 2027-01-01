@@ -477,7 +477,7 @@ export function withEventTransaction<T>(db: Database, fn: () => T): T {
 }
 
 function withRetrySeq(db: Database, runId: string, write: (seq: number) => number): number {
-  if (inEventTransaction.has(db)) {
+  if (inEventTransaction.has(db) || db.inTransaction === true) {
     const seqRow = q(db, "SELECT COALESCE(MAX(seq), -1) + 1 AS next FROM events WHERE run_id = ?").get(runId) as {
       next: number;
     };

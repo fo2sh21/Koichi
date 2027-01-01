@@ -18,6 +18,7 @@ export interface SqlDb {
   exec(sql: string): unknown;
   close(): void;
   transaction(fn: (...args: any[]) => any): (...args: any[]) => any;
+  readonly inTransaction?: boolean;
 }
 
 export interface OpenDatabaseOptions {
@@ -152,6 +153,10 @@ class NodeSqlDb implements SqlDb {
   close(): void {
     this.cache.clear();
     if (this.db.isOpen) this.db.close(); // idempotent, as on Bun
+  }
+
+  get inTransaction(): boolean {
+    return this.db.isTransaction;
   }
 
   transaction(fn: (...args: any[]) => any): (...args: any[]) => any {

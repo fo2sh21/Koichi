@@ -88,6 +88,8 @@ function readStored(stateDir: string): ClientRecord[] {
   return raw as ClientRecord[];
 }
 
+export type ClientStoreWriter = (stateDir: string, records: ClientRecord[]) => void;
+
 function writeStored(stateDir: string, records: ClientRecord[]): void {
   ensureSafeDir(stateDir);
   const target = storePath(stateDir);
@@ -163,13 +165,15 @@ function verifiedRecord(record: ClientRecord, body: PairedBody): ClientRecord | 
 export class ClientStore {
   private readonly records = new Map<string, ClientRecord>();
   private readonly stateDir: string;
+  private readonly writeFile: ClientStoreWriter;
 
-  private constructor(stateDir: string, records: ClientRecord[]) {
+  private constructor(stateDir: string, records: ClientRecord[], writeFile: ClientStoreWriter) {
     this.stateDir = stateDir;
+    this.writeFile = writeFile;
     for (const r of records) this.records.set(r.clientId, r);
   }
 
-  static load(stateDir: string, db: SqlDb): { store: ClientStore; rejected: ClientRecord[] } {
+  static load(stateDir: string, db: SqlDb, writeFile: ClientStoreWriter = writeStored): { store: ClientStore; rejected: ClientRecord[] } {
     const kept: ClientRecord[] = [];
     const rejected: ClientRecord[] = [];
     for (const r of readStored(stateDir)) {
@@ -178,11 +182,11 @@ export class ClientStore {
       if (verified !== null) kept.push(verified);
       else rejected.push(r);
     }
-    return { store: new ClientStore(stateDir, kept), rejected };
+    return { store: new ClientStore(stateDir, kept, writeFile), rejected };
   }
 
-  static fresh(stateDir: string): ClientStore {
-    return new ClientStore(stateDir, []);
+  static fresh(stateDir: string, writeFile: ClientStoreWriter = writeStored): ClientStore {
+    return new ClientStore(stateDir, [], writeFile);
   }
 
   get(clientId: string): ClientRecord | null {
@@ -226,20 +230,26 @@ export class ClientStore {
       ...(input.actsAsUser === true ? { actsAsUser: true as const } : {}),
       ...(input.maxRuns !== undefined ? { maxRuns: input.maxRuns } : {}),
     };
-    ensureClientsRun(db);
-    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey), ...(program !== undefined ? { program } : {}) }, { actor: "user" });
+    const next = [...this.list(), record];
+    db.transaction(() => {
+      ensureClientsRun(db);
+      appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey), ...(program !== undefined ? { program } : {}) }, { actor: "user" });
+      this.writeFile(this.stateDir, next);
+    })();
     this.records.set(record.clientId, record);
-    writeStored(this.stateDir, this.list());
     return record;
   }
 
   revoke(db: SqlDb, clientIdOrName: string, program?: string): string {
     const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
     if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
-    ensureClientsRun(db);
-    appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name, ...(program !== undefined ? { program } : {}) }, { actor: "user" });
+    const next = this.list().filter((r) => r.clientId !== found.clientId);
+    db.transaction(() => {
+      ensureClientsRun(db);
+      appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name, ...(program !== undefined ? { program } : {}) }, { actor: "user" });
+      this.writeFile(this.stateDir, next);
+    })();
     this.records.delete(found.clientId);
-    writeStored(this.stateDir, this.list());
     return found.clientId;
   }
 
@@ -251,16 +261,19 @@ export class ClientStore {
     if (clash && clash.clientId !== found.clientId) throw new Error(`duplicate client name: ${newName}`);
     const oldName = found.name;
     const updated: ClientRecord = { ...found, name: newName };
+    const next = this.list().map((r) => (r.clientId === found.clientId ? updated : r));
+    db.transaction(() => {
+      ensureClientsRun(db);
+      appendEvent(
+        db,
+        CLIENTS_RUN_ID,
+        "client.renamed",
+        { clientId: found.clientId, oldName, newName, ...(program !== undefined ? { program } : {}) },
+        { actor: "user" },
+      );
+      this.writeFile(this.stateDir, next);
+    })();
     this.records.set(found.clientId, updated);
-    writeStored(this.stateDir, this.list());
-    ensureClientsRun(db);
-    appendEvent(
-      db,
-      CLIENTS_RUN_ID,
-      "client.renamed",
-      { clientId: found.clientId, oldName, newName, ...(program !== undefined ? { program } : {}) },
-      { actor: "user" },
-    );
     return updated;
   }
 }
