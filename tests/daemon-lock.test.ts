@@ -1,13 +1,33 @@
 import { describe, test, expect } from "bun:test";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acquireDaemonLock, readDaemonLockRecord } from "../src/daemon/lock.ts";
+import { DaemonAlreadyRunningError, acquireDaemonLock, readDaemonLockRecord } from "../src/daemon/lock.ts";
 import { readDaemonEndpoint, resolveDaemonEndpoint } from "../src/daemon/endpoint.ts";
-import { initStateDir } from "../src/core/state-dir.ts";
+import { PROCESS_START_TOKEN, getHostBootIdentity, initStateDir } from "../src/core/state-dir.ts";
 
 function freshStateDir(): string {
   return mkdtempSync(join(tmpdir(), "daemon-lock-"));
+}
+
+function writeRawLock(dir: string, record: Record<string, unknown>): string {
+  const paths = initStateDir(dir);
+  const lockPath = join(paths.locksDir, "daemon.lock");
+  writeFileSync(lockPath, JSON.stringify(record));
+  return lockPath;
+}
+
+async function spawnSleeper(): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", () => resolve());
+    child.once("error", reject);
+  });
+  return child;
 }
 
 describe("daemon lock", () => {
@@ -74,6 +94,99 @@ describe("daemon lock", () => {
       writeFileSync(lockPath, JSON.stringify({ pid: 1, endpoint: "foreign" }));
       lock.release();
       expect(readFileSync(lockPath, "utf8")).toContain("foreign");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("reclaims a lock whose pid was reused by a newer process", async () => {
+    const dir = freshStateDir();
+    let child: ChildProcess | null = null;
+    try {
+      child = await spawnSleeper();
+      writeRawLock(dir, {
+        pid: child.pid,
+        ...getHostBootIdentity(),
+        processStartToken: "old-holder",
+        endpoint: "old-endpoint",
+        createdAtMs: Date.now() - 60000,
+      });
+      const lock = acquireDaemonLock(dir, "new-endpoint");
+      try {
+        expect(readDaemonLockRecord(dir)?.record.pid).toBe(process.pid);
+        expect(readDaemonEndpoint(dir)).toBe("new-endpoint");
+      } finally {
+        lock.release();
+      }
+    } finally {
+      child?.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a live real holder is never stolen", () => {
+    const dir = freshStateDir();
+    try {
+      writeRawLock(dir, {
+        pid: process.pid,
+        ...getHostBootIdentity(),
+        processStartToken: PROCESS_START_TOKEN,
+        endpoint: "held",
+        createdAtMs: Date.now(),
+      });
+      expect(() => acquireDaemonLock(dir, "new")).toThrow(/daemon already running/);
+      expect(readDaemonLockRecord(dir)?.record.endpoint).toBe("held");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("unknown process start time keeps the holder alive", () => {
+    const dir = freshStateDir();
+    try {
+      writeRawLock(dir, {
+        pid: process.pid,
+        ...getHostBootIdentity(),
+        processStartToken: PROCESS_START_TOKEN,
+        endpoint: "held",
+        createdAtMs: 0,
+      });
+      expect(() => acquireDaemonLock(dir, "new", { processStartMs: () => null })).toThrow(DaemonAlreadyRunningError);
+      expect(readDaemonLockRecord(dir)?.record.endpoint).toBe("held");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("unlink after a stale judgment leaves a freshly written lock alone", () => {
+    const dir = freshStateDir();
+    try {
+      const stale = {
+        pid: process.pid,
+        ...getHostBootIdentity(),
+        processStartToken: PROCESS_START_TOKEN,
+        endpoint: "stale",
+        createdAtMs: Date.now() - 60000,
+      };
+      const lockPath = writeRawLock(dir, stale);
+      const fresh = {
+        pid: process.pid,
+        ...getHostBootIdentity(),
+        processStartToken: PROCESS_START_TOKEN,
+        endpoint: "fresh",
+        createdAtMs: Date.now(),
+      };
+      let lookups = 0;
+      const processStartMs = (): number | null => {
+        lookups++;
+        if (lookups === 1) {
+          writeFileSync(lockPath, JSON.stringify(fresh));
+          return stale.createdAtMs + 60000;
+        }
+        return null;
+      };
+      expect(() => acquireDaemonLock(dir, "new", { processStartMs })).toThrow(DaemonAlreadyRunningError);
+      expect(readDaemonLockRecord(dir)?.record.endpoint).toBe("fresh");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
