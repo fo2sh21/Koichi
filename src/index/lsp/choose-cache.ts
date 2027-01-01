@@ -39,11 +39,10 @@ export function envCacheKey(
 ): string {
   if (platform === "win32") {
     const upper = name.toUpperCase();
-    const parts: string[][] = [];
-    for (const [k, v] of Object.entries(env)) {
-      if (k.toUpperCase() === upper && v !== undefined) parts.push([k, v]);
+    for (const k of Object.keys(env)) {
+      if (k.toUpperCase() === upper) return JSON.stringify([[k, env[k] ?? null]]);
     }
-    return JSON.stringify(parts);
+    return "[]";
   }
   return env[name] ?? "";
 }
