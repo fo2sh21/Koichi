@@ -1,7 +1,6 @@
 import type { EventItem } from "../../protocol/events.ts";
 
 export type RunState = "running" | "needs_answer" | "finished" | "stopped" | "failed" | "idle";
-export type Checks = "passed" | "not_verified" | "failed";
 export type Decision = "once" | "run" | "session" | "session_grant" | "always" | "deny";
 
 export interface QuestionView {
@@ -77,7 +76,6 @@ export class SessionView {
   turnEnded: "succeeded" | "failed" | "done_unverified" | "interrupted" | "paused" | undefined;
   reason: string | undefined;
   answer: string | undefined;
-  checks: Checks | undefined;
   lastCursor = 0;
   private readonly openQuestions = new Map<string, AskRecord>();
   private readonly chat: ChatMessage[] = [];
@@ -124,17 +122,11 @@ export class SessionView {
         }
         break;
       }
-      case "verifier":
-        if (this.turnId === undefined || this.turnId === item.turnId) {
-          this.checks = item.passed ? "passed" : "failed";
-        }
-        break;
       case "turn.ended": {
         if (this.turnId === undefined) this.turnId = item.turnId;
         if (this.turnId !== item.turnId) break;
         this.turnEnded = item.status;
         this.reason = item.reason;
-        if (item.status === "done_unverified") this.checks = "not_verified";
         if (item.status !== "paused") this.clearQuestionsForTurn(item.turnId);
         break;
       }
@@ -149,7 +141,6 @@ export class SessionView {
     this.turnEnded = undefined;
     this.reason = undefined;
     this.answer = undefined;
-    this.checks = undefined;
     this.openQuestions.clear();
   }
 

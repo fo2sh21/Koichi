@@ -46,7 +46,7 @@ describe("mcp-serve tools", () => {
       );
       expect(started.state).toBe("finished");
       expect(started.answer).toBe("All done");
-      expect(started.checks).toBe("passed");
+      expect(started.checks).toBe("not_verified");
       expect(started.changedFiles).toEqual([{ path: "new.txt", added: 1, removed: 0 }]);
       expect(typeof started.costUsd).toBe("number");
       const sessionId = started.sessionId as string;

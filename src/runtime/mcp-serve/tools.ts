@@ -62,6 +62,7 @@ const StateOut = z.object({
   answer: z.string().optional(),
   reason: z.string().optional(),
   checks: z.enum(["passed", "not_verified", "failed"]).optional(),
+  testsChanged: z.boolean().optional(),
   changedFiles: z.array(ChangedFileOut).optional(),
   changedFilesTotal: z.number().int().optional(),
   questions: z.array(QuestionOut).optional(),

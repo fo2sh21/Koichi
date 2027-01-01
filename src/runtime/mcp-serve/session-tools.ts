@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import type { DaemonConnection, SessionTracker } from "./daemon.ts";
+import { turnChecks, type Checks } from "./checks.ts";
 import { currentRunState, heldRunState, listHeld, toHeldView, type HeldView } from "./held.ts";
-import type { Checks, Decision, QuestionView, RunState } from "./session-view.ts";
+import type { Decision, QuestionView, RunState } from "./session-view.ts";
 
 export const DEFAULT_WAIT_SECONDS = 20;
 export const MAX_WAIT_SECONDS = 50;
@@ -18,6 +19,7 @@ export interface StateOutput {
   answer?: string;
   reason?: string;
   checks?: Checks;
+  testsChanged?: boolean;
   changedFiles?: ChangedFile[];
   changedFilesTotal?: number;
   questions?: QuestionView[];
@@ -83,7 +85,6 @@ async function buildState(connection: DaemonConnection, tracker: SessionTracker,
   if (!opts.hideTurnFields) {
     if (view.answer !== undefined) out.answer = view.answer;
     if (view.reason !== undefined) out.reason = view.reason;
-    if (view.checks !== undefined) out.checks = view.checks;
     if (view.turnId !== undefined && state !== "running" && state !== "idle") {
       const diff = await connection.request<{ files: { path: string; added: number; removed: number }[] }>("diff.get", {
         sessionId: tracker.sessionId,
@@ -94,6 +95,11 @@ async function buildState(connection: DaemonConnection, tracker: SessionTracker,
       if (files.length > 0) {
         out.changedFiles = files.slice(0, 200);
         if (files.length > 200) out.changedFilesTotal = files.length;
+      }
+      const checks = await turnChecks(connection, tracker.sessionId, view.turnId, files.length > 0);
+      if (checks !== undefined) {
+        out.checks = checks.checks;
+        if (checks.testsChanged === true) out.testsChanged = true;
       }
     }
   }

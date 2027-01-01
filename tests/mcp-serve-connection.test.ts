@@ -110,7 +110,6 @@ describe("mcp-serve daemon connection", () => {
         await connection.ensureSession(sessionId);
       }
       expect(tracker.view.answer).toBe("hello back");
-      expect(tracker.view.checks).toBe("passed");
       expect(tracker.view.messages().map((m) => [m.role, m.text])).toEqual([
         ["user", "say hello"],
         ["assistant", "hello back"],
