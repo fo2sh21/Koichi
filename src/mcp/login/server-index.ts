@@ -59,6 +59,7 @@ export async function listLoginKey(
   stateDir?: string,
 ): Promise<boolean> {
   if (!LOGIN_KEY_HASH_PATTERN.test(keyHash)) return false;
+  if ((await readListedLoginKeys(keychain, identity)).includes(keyHash)) return false;
   return withListLock(stateDir, identity, async () => {
     const name = serverEntryFor(identity);
     const keys = listedKeys(await readEntry<LoginServerRecord>(keychain, name));

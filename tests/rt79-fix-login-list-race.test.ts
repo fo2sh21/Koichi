@@ -7,6 +7,8 @@ import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
 import { loginIdentityKey, loginState } from "../src/mcp/login/index.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
+import { loginServerKeyHash } from "../src/mcp/login/identity.ts";
+import { withAsyncStateLock } from "../src/mcp/login/lock.ts";
 import { runMcpCommand } from "../src/runtime/mcp-command.ts";
 import { loadMcpConfigForProject } from "../src/runtime/mcp-home.ts";
 import { MemoryKeychain } from "./mcp-http-fixture.ts";
@@ -210,5 +212,21 @@ describe("fix: the saved-login list keeps every login", () => {
     const blockedDir = join(env.stateDir, "..", "blocked-dir");
     writeFileSync(blockedDir, "not a directory", "utf8");
     expect(await loginState({ identity, keychain: base, stateDir: blockedDir })).toBe("in");
+  });
+
+  test("reading a listed login does not wait for the list lock", async () => {
+    const env = setup();
+    approveAt(env, PUBLIC_MCP_URL);
+    const base = new MemoryKeychain();
+    expect((await launchLogin(env, PUBLIC_MCP_URL, base, startPublicLoginEnv().fetch)).exitCode).toBe(0);
+    const identity = { server: "api", address: PUBLIC_MCP_URL, layer: "user" } as const;
+    const lockFile = `mcp-login-${loginServerKeyHash(identity).slice(0, 16)}.lock`;
+    const seen = await withAsyncStateLock(env.stateDir, lockFile, "busy", () =>
+      Promise.race([
+        loginState({ identity, keychain: base, stateDir: env.stateDir }),
+        new Promise((resolve) => setTimeout(() => resolve("waited"), 2_000)),
+      ]),
+    );
+    expect(seen).toBe("in");
   });
 });
