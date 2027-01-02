@@ -7,7 +7,7 @@ import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
 import { loginIdentityKey, loginState } from "../src/mcp/login/index.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
-import { loginServerKeyHash } from "../src/mcp/login/identity.ts";
+import { keyEntryName, loginServerKeyHash } from "../src/mcp/login/identity.ts";
 import { withAsyncStateLock } from "../src/mcp/login/lock.ts";
 import { runMcpCommand } from "../src/runtime/mcp-command.ts";
 import { loadMcpConfigForProject } from "../src/runtime/mcp-home.ts";
@@ -228,5 +228,29 @@ describe("fix: the saved-login list keeps every login", () => {
       ]),
     );
     expect(seen).toBe("in");
+  });
+
+  test("a saved login that cannot be read does not stop the others from being removed", async () => {
+    const env = setup();
+    const url2 = `${PUBLIC_MCP_URL}?v=2`;
+    approveAt(env, PUBLIC_MCP_URL);
+    approveAt(env, url2);
+    const fake = startPublicLoginEnv();
+    const base = new MemoryKeychain();
+    expect((await launchLogin(env, PUBLIC_MCP_URL, base, fake.fetch)).exitCode).toBe(0);
+    expect((await launchLogin(env, url2, base, fake.fetch)).exitCode).toBe(0);
+    const broken = keyEntryName(loginIdentityKey({ server: "api", address: PUBLIC_MCP_URL, layer: "user" }));
+    const keychain: KeychainStore = {
+      get: async (name) => {
+        if (name === broken) throw new Error("entry unreadable");
+        return base.get(name);
+      },
+      set: (name, value) => base.set(name, value),
+      delete: (name) => base.delete(name),
+    };
+    expect((await launchLogout(env, PUBLIC_MCP_URL, keychain, fake.fetch)).exitCode).not.toBe(0);
+    expect(await loginState({ identity: { server: "api", address: url2, layer: "user" }, keychain: base })).toBe("none");
+    expect((await launchLogout(env, PUBLIC_MCP_URL, base, fake.fetch)).out).toContain("had a login; it was removed");
+    expect(base.data.size).toBe(0);
   });
 });

@@ -144,24 +144,24 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
     const keyErrors: Error[] = [];
     let hadLogin = false;
     let snapshotIssuer: string | undefined;
-    const snapshot = await readCurrentLogin(keychain, keyHash);
-    if (snapshot) {
-      snapshotIssuer = snapshot.issuerRecord.issuer;
-      const valid = parseStoredIssuerRecord(snapshot.issuerRecord);
-      if (valid) {
-        if (
-          await revokeBestEffort(
-            opts.fetch,
-            valid,
-            loopbackAllowedFor(valid, fallbackLoopback),
-            revokedTokens,
-          )
-        ) {
-          revocationFailed = true;
+    try {
+      const snapshot = await readCurrentLogin(keychain, keyHash);
+      if (snapshot) {
+        snapshotIssuer = snapshot.issuerRecord.issuer;
+        const valid = parseStoredIssuerRecord(snapshot.issuerRecord);
+        if (valid) {
+          if (
+            await revokeBestEffort(
+              opts.fetch,
+              valid,
+              loopbackAllowedFor(valid, fallbackLoopback),
+              revokedTokens,
+            )
+          ) {
+            revocationFailed = true;
+          }
         }
       }
-    }
-    try {
       await withLoginLock(opts.stateDir, keyHash, async () => {
         try {
           const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
