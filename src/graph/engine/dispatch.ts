@@ -47,7 +47,7 @@ import { runEditJanitors } from "./hook-janitor.ts";
 import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
-import { McpConnectionLost } from "../../mcp/types.ts";
+import { McpCallUnconfirmed, McpConnectionLost } from "../../mcp/types.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { warnBeforeFailureStop } from "./failure-warning.ts";
 import { secondChance } from "./second-chance.ts";
@@ -633,7 +633,7 @@ export async function dispatchSingleTool(
     await scriptCaller?.drain();
     const stopped = scriptCaller?.stopped();
     if (stopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: stopped }, earlyReturn: stopped };
-    if (e instanceof McpConnectionLost && def.mcp !== undefined) {
+    if ((e instanceof McpConnectionLost || e instanceof McpCallUnconfirmed) && def.mcp !== undefined) {
       const lost = recordMcpLostCall({
         rc,
         def,

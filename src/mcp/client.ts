@@ -23,6 +23,7 @@ import {
 import { resourceResultText, resultText } from "./result-text.ts";
 import { LauncherTransport } from "./transport.ts";
 import {
+  McpCallUnconfirmed,
   McpConnectionLost,
   McpServerError,
   type McpCallResult,
@@ -262,6 +263,9 @@ class McpClientImpl implements McpClient {
     } catch (err) {
       const needsLogin = findNeedsLogin(err);
       if (needsLogin) throw needsLogin;
+      if (err instanceof McpCallUnconfirmed) {
+        throw new McpCallUnconfirmed(cleanErrorText(err.message, this.limits.maxErrorChars));
+      }
       if (err instanceof McpNotSentError) {
         throw new McpServerError(cleanErrorText(err.message, this.limits.maxErrorChars));
       }

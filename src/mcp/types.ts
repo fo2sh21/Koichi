@@ -99,6 +99,14 @@ export class McpConnectionLost extends Error {}
 /** The server refused, answered nonsense, asked for input, or ran out of time before the call was sent. */
 export class McpServerError extends Error {}
 
+/** The server answered after the call was sent, but whether the call ran is unknown. */
+export class McpCallUnconfirmed extends McpServerError {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpCallUnconfirmed";
+  }
+}
+
 export interface McpClient {
   readonly protocol: McpProtocol;
   list(signal?: AbortSignal): Promise<McpListing>;

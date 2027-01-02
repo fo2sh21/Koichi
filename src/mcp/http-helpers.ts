@@ -12,7 +12,7 @@ import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem
 import type { CallLimits } from "../outside/process.ts";
 import { McpNeedsLogin, type McpLogin } from "./link.ts";
 import { cleanErrorText, isPlainObject } from "./listing.ts";
-import { McpServerError } from "./types.ts";
+import { McpCallUnconfirmed, McpServerError } from "./types.ts";
 
 export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 export const TRANSIENT_PROBE_STATUSES = new Set([408, 429]);
@@ -269,6 +269,9 @@ export function classifyHttpSendError(
   };
   const needsLogin = findNeedsLogin(err);
   if (needsLogin) return needsLogin;
+  if (sendState.sawUnfollowedRedirect && sendState.isCall && sendState.written) {
+    return new McpCallUnconfirmed(ctx.cleanText(err instanceof Error ? err.message : String(err)));
+  }
   if (sendState.notSentError) return sendState.notSentError;
   if (err instanceof McpNotSentError) return err;
   if (err instanceof InsufficientScopeError) {
