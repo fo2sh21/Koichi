@@ -38,13 +38,14 @@ export async function writeListedLoginKeys(
   else await writeEntry(keychain, name, { v: 1, keys: valid } satisfies LoginServerRecord);
 }
 
-export async function listLoginKey(keychain: KeychainStore, identity: LoginIdentity, keyHash: string): Promise<void> {
-  if (!LOGIN_KEY_HASH_PATTERN.test(keyHash)) return;
+export async function listLoginKey(keychain: KeychainStore, identity: LoginIdentity, keyHash: string): Promise<boolean> {
+  if (!LOGIN_KEY_HASH_PATTERN.test(keyHash)) return false;
   const name = serverEntryFor(identity);
   const keys = listedKeys(await readEntry<LoginServerRecord>(keychain, name));
-  if (keys.includes(keyHash)) return;
+  if (keys.includes(keyHash)) return false;
   keys.push(keyHash);
   await writeEntry(keychain, name, { v: 1, keys } satisfies LoginServerRecord);
+  return true;
 }
 
 export async function unlistLoginKey(keychain: KeychainStore, identity: LoginIdentity, keyHash: string): Promise<void> {
