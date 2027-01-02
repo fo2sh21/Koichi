@@ -4,13 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trustFolder } from "../src/config/folder-trust.ts";
 import { openLog } from "../src/core/event-log.ts";
+import { Fanout } from "../src/daemon/fanout.ts";
+import { SessionStore } from "../src/daemon/sessions/store.ts";
+import { startTurn, type SessionDeps } from "../src/daemon/sessions/turns.ts";
 import { runGraph } from "../src/graph/executor.ts";
+import { skillOutsideOpenRequest } from "../src/graph/engine/outside-open-ask.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { openSkillSet } from "../src/runtime/skills-home.ts";
 import { skillOutsideItem } from "../src/skills/skill-approval.ts";
+import { SkillSet } from "../src/skills/skill-set.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
 
@@ -143,3 +148,138 @@ test("an approval added during the turn does not activate that other skill until
     set.close();
   }
 });
+
+test("a removed approval is asked again on the next turn and approving turns it on", async () => {
+  const base = mkdtempSync(join(tmpdir(), "rt79-fix-skill-next-turn-"));
+  roots.push(base);
+  const state = join(base, "state");
+  const project = join(base, "project");
+  const home = join(base, "home");
+  mkdirSync(state, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  trustFolder(state, project);
+  writeSkill(project, "scr", "SCRIPT BODY", { "run.sh": "echo hi\n" });
+  const savedHome = process.env.KOICHI_SKILLS_HOME;
+  const savedConfig = process.env.KOICHI_USER_CONFIG;
+  process.env.KOICHI_SKILLS_HOME = home;
+  process.env.KOICHI_USER_CONFIG = join(base, "user-config.json");
+  const probe = openSkillSet({ stateDir: state, projectRoot: project, attended: true, toolNames: new Set(["skill"]), env: process.env });
+  const sk = probe.skill("scr")!;
+  probe.checkStore.saveCheck({ hash: sk.hash, outcome: "clean", findings: [], model: "m", at: NOW });
+  const item = skillOutsideItem(sk, project)!;
+  const approvals = new OutsideApprovals(state);
+  approvals.approve(item, inspectItem(item, { projectRoot: project }), person);
+  probe.refresh();
+  expect(probe.status("scr")?.state).toBe("on");
+  probe.close();
+
+  const db = openLog(":memory:");
+  try {
+    const sessions = new SessionStore(db);
+    const session = sessions.create({ projectRoot: project, mode: "build", attended: true });
+    let refusedInTurnOne = false;
+    const deps: SessionDeps = {
+      db,
+      sessions,
+      fanout: new Fanout({ db, sessions }),
+      stateDir: state,
+      catalog: defaultCatalog(),
+      providerFactory: () =>
+        createStubProvider((_req, turn) => {
+          if (turn === 0) {
+            const skills = sessions.get(session.sessionId)!.skills!;
+            const rc = { opts: { skills, stateDir: state, projectRoot: project } } as never;
+            expect(skills.status("scr")?.state).toBe("on");
+            expect(skillOutsideOpenRequest(rc, "skill", { name: "scr" })).toBeNull();
+            approvals.remove("skill", "scr");
+            expect(skills.status("scr")?.state).toBe("needs-approval");
+            expect(skills.approvalRemoved("scr")).toBe(true);
+            expect(skillOutsideOpenRequest(rc, "skill", { name: "scr" })).toBeNull();
+            expect(skills.open("scr", undefined, "model").ok).toBe(false);
+            refusedInTurnOne = true;
+          }
+          return stubTurn({ text: "done", control: { stopReason: "completed" }, usage: { inputTokens: 1, outputTokens: 1 } });
+        }),
+    };
+    startTurn(deps, session.sessionId, "first");
+    await session.turn!.settled;
+    expect(refusedInTurnOne).toBe(true);
+    expect(session.turn).toBeNull();
+
+    startTurn(deps, session.sessionId, "second");
+    const skills = sessions.get(session.sessionId)!.skills!;
+    const rc = { opts: { skills, stateDir: state, projectRoot: project } } as never;
+    expect(skills.approvalRemoved("scr")).toBe(false);
+    const req = skillOutsideOpenRequest(rc, "skill", { name: "scr" });
+    expect(req).not.toBeNull();
+    await session.turn!.settled;
+
+    approvals.approve(item, inspectItem(item, { projectRoot: project }), person);
+    req!.onApproved?.();
+    expect(skills.status("scr")?.state).toBe("on");
+    expect(skills.approvalRemoved("scr")).toBe(false);
+    expect(skills.open("scr", undefined, "model").ok).toBe(true);
+  } finally {
+    db.close();
+    if (savedHome === undefined) delete process.env.KOICHI_SKILLS_HOME;
+    else process.env.KOICHI_SKILLS_HOME = savedHome;
+    if (savedConfig === undefined) delete process.env.KOICHI_USER_CONFIG;
+    else process.env.KOICHI_USER_CONFIG = savedConfig;
+  }
+});
+
+test("approving a withdrawn skill again forgets the withdrawal in the same turn", () => {
+  const base = mkdtempSync(join(tmpdir(), "rt79-fix-skill-reapprove-"));
+  roots.push(base);
+  const { project, set, approvals } = skillSet(base);
+  try {
+    const item = skillOutsideItem(set.skill("alpha")!, project)!;
+    approvals.remove("skill", "alpha");
+    expect(set.status("alpha")?.state).toBe("needs-approval");
+    expect(set.approvalRemoved("alpha")).toBe(true);
+    approvals.approve(item, inspectItem(item, { projectRoot: project }), person);
+    expect(set.status("alpha")?.state).toBe("on");
+    expect(set.approvalRemoved("alpha")).toBe(false);
+    expect(set.listable().map((s) => s.name)).toContain("alpha");
+  } finally {
+    set.close();
+  }
+});
+
+test("status(name) checks approval for one skill and list calls once per skill", () => {
+  const base = mkdtempSync(join(tmpdir(), "rt79-fix-skill-count-"));
+  roots.push(base);
+  const state = join(base, "state");
+  const project = join(base, "project");
+  mkdirSync(state, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  for (let i = 0; i < 200; i++) {
+    writeSkill(project, `s-${String(i).padStart(3, "0")}`, `BODY ${i}`, { "run.sh": "echo hi\n" });
+  }
+  let calls = 0;
+  const set = new SkillSet({
+    projectRoot: project,
+    projectTrusted: true,
+    stateDir: state,
+    attended: true,
+    toolNames: new Set(["skill"]),
+    isApproved: () => {
+      calls++;
+      return true;
+    },
+  });
+  try {
+    calls = 0;
+    expect(set.status("s-000")).not.toBeNull();
+    expect(calls).toBeLessThanOrEqual(1);
+    calls = 0;
+    expect(set.statuses()).toHaveLength(200);
+    expect(calls).toBeLessThanOrEqual(200);
+    calls = 0;
+    set.listable();
+    expect(calls).toBeLessThanOrEqual(200);
+  } finally {
+    set.close();
+  }
+}, 20_000);

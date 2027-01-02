@@ -50,7 +50,7 @@ function runNextHeld(deps: SessionDeps, session: SessionRecord): boolean {
 }
 
 function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, args: unknown): void {
-  const base = turnExecBase(deps, session);
+  const base = turnExecBase(deps, session, { newTurn: true });
   const abs = typeof call.payload["abs"] === "string" ? loggedPath(call.payload["abs"]) : undefined;
   const same = stateUnchanged(call, args, base, abs);
   const hash = same && abs !== undefined ? hashFileSync(abs) : null;

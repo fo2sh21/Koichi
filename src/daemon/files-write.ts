@@ -62,7 +62,7 @@ export async function handleFilesWrite(
     phase: "running",
     ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}),
     pendingAsk: null,
-    execBase: { ...turnExecBase(deps, session), turnCheckpoint: true, enforceReadSet: true, approvePlan: true },
+    execBase: { ...turnExecBase(deps, session, { newTurn: true }), turnCheckpoint: true, enforceReadSet: true, approvePlan: true },
     settled: Promise.resolve(),
   };
   session.turn = turn;

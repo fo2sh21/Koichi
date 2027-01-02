@@ -86,8 +86,9 @@ export class SkillSet {
     this.refresh(opts.toolNames);
   }
 
-  refresh(toolNames?: ReadonlySet<string>, opts?: { keepNotices?: boolean }): void {
+  refresh(toolNames?: ReadonlySet<string>, opts?: { keepNotices?: boolean; newTurn?: boolean }): void {
     if (toolNames) this.toolNames = new Set(toolNames);
+    if (opts?.newTurn) this.withdrawnApprovals.clear();
     const prevHashes = new Map(this.skills.map((s) => [s.name, s.hash]));
     const found = findSkills({
       ...(this.home !== undefined ? { home: this.home } : {}),
@@ -148,7 +149,21 @@ export class SkillSet {
   }
 
   private recompute(): void {
-    this.applyStatuses(this.isApproved);
+    const approved = new Map<string, boolean>();
+    this.applyStatuses((skill) => {
+      const ok = this.isApproved(skill);
+      approved.set(skill.name, ok);
+      return ok;
+    });
+    for (const name of [...this.withdrawnApprovals]) {
+      const skill = this.byName.get(name);
+      if (!skill || skill.layer !== "project" || skill.textOnly) {
+        this.withdrawnApprovals.delete(name);
+        continue;
+      }
+      const ok = approved.get(name);
+      if (ok === true || (ok === undefined && this.isApproved(skill))) this.withdrawnApprovals.delete(name);
+    }
   }
 
   private statusDependsOnStore(skill: Skill): boolean {
@@ -158,30 +173,46 @@ export class SkillSet {
 
   private refreshStatusFor(name: string): void {
     const previous = this.statusByName;
-    this.applyStatuses((skill) => {
-      if (skill.name === name) return this.isApproved(skill);
-      const status = previous.get(skill.name);
+    const skill = this.byName.get(name);
+    if (!skill) return;
+    const tracked = skill.layer === "project" && !skill.textOnly;
+    let approved = true;
+    if (tracked) {
+      approved = this.isApproved(skill);
+      if (approved) this.withdrawnApprovals.delete(name);
+      else if (previous.get(name)?.state !== "needs-approval") this.withdrawnApprovals.add(name);
+    }
+    this.applyStatuses((s) => {
+      if (s.name === name) return tracked ? approved : true;
+      const status = previous.get(s.name);
       return status !== undefined && status.state !== "needs-approval";
     });
   }
 
-  private refreshRemovedApprovals(): void {
-    const removed = new Set<string>();
-    for (const skill of this.skills) {
+  private checkWithdrawals(skills: readonly Skill[]): void {
+    const previous = this.statusByName;
+    const changed = new Map<string, boolean>();
+    for (const skill of skills) {
       if (skill.layer !== "project" || skill.textOnly) continue;
-      const status = this.statusByName.get(skill.name);
-      if (status === undefined || status.state === "needs-approval") continue;
-      if (this.isApproved(skill)) {
+      const status = previous.get(skill.name);
+      if (status === undefined) continue;
+      if (this.withdrawnApprovals.has(skill.name)) {
+        const approved = this.isApproved(skill);
+        if (!approved) continue;
         this.withdrawnApprovals.delete(skill.name);
+        changed.set(skill.name, true);
         continue;
       }
-      removed.add(skill.name);
+      if (status.state === "needs-approval") continue;
+      const approved = this.isApproved(skill);
+      if (approved) continue;
       this.withdrawnApprovals.add(skill.name);
+      changed.set(skill.name, false);
     }
-    if (removed.size === 0) return;
-    const previous = this.statusByName;
+    if (changed.size === 0) return;
     this.applyStatuses((skill) => {
-      if (removed.has(skill.name)) return false;
+      const known = changed.get(skill.name);
+      if (known !== undefined) return known;
       const status = previous.get(skill.name);
       return status !== undefined && status.state !== "needs-approval";
     });
@@ -212,12 +243,13 @@ export class SkillSet {
   }
 
   statuses(): SkillStatus[] {
-    this.refreshRemovedApprovals();
+    this.checkWithdrawals(this.skills);
     return this.skills.map((s) => this.statusByName.get(s.name)!);
   }
 
   status(name: string): SkillStatus | null {
-    this.refreshRemovedApprovals();
+    const skill = this.byName.get(name);
+    if (skill) this.checkWithdrawals([skill]);
     return this.statusByName.get(name) ?? null;
   }
 
@@ -234,7 +266,7 @@ export class SkillSet {
   }
 
   listable(touchedPaths: readonly string[] = []): Skill[] {
-    this.refreshRemovedApprovals();
+    this.checkWithdrawals(this.skills);
     const out: Skill[] = [];
     for (const skill of this.skills) {
       const status = this.statusByName.get(skill.name);

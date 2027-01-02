@@ -74,7 +74,7 @@ export function sessionRegistry(deps: Pick<SessionDeps, "catalog">, session: Ses
   return session?.registry ?? deps.catalog.base;
 }
 
-export function turnExecBase(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions {
+export function turnExecBase(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean; newTurn?: boolean }): GraphExecutorOptions {
   const base = turnExecOpts(deps, session, refreshOpts);
   session.registry = base.registry;
   return base;
@@ -92,7 +92,7 @@ export function ensureSessionSkills(
   session: SessionRecord,
   baseRegistry: ToolRegistry,
   attended: boolean,
-  refreshOpts?: { keepNotices?: boolean },
+  refreshOpts?: { keepNotices?: boolean; newTurn?: boolean },
 ) {
   const toolNames = new Set(baseRegistry.tools.keys());
   if (!session.skills) {
@@ -180,7 +180,7 @@ function sessionLsp(deps: SessionDeps, session: SessionRecord) {
   });
 }
 
-function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
+function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean; newTurn?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
   const attended = session.attended !== false;
@@ -551,7 +551,7 @@ export function startTurn(
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
-  const execBase = { ...turnExecBase(deps, session, skillCall ? { keepNotices: true } : undefined), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}), ...(skillCall ? { skillCall } : {}) };
+  const execBase = { ...turnExecBase(deps, session, { newTurn: true, ...(skillCall ? { keepNotices: true } : {}) }), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}), ...(skillCall ? { skillCall } : {}) };
   const unsent: UnsentPrompt = {
     notes: session.btwNotes.map((n) => ({ ...n })),
     steers: session.steerQueue.map((s) => ({ ...s })),
