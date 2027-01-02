@@ -250,6 +250,46 @@ describe("torture: daemon closed while each hook runs", () => {
 });
 
 describe("torture: daemon killed hard while each hook runs", () => {
+  test("bodyguard running at daemon hard kill: call never approved or sent, next call works", async () => {
+    const env = prepareHookEnv("hook-hard-bg");
+    const paths = hookPaths(env, "guard");
+    track(env, paths);
+    setHookMode(paths, "hang");
+    addHooks(env, [{ name: "guard", job: "bodyguard", body: bodyguardScript(paths), tools: ["demo__act"] }]);
+    let daemon: Awaited<ReturnType<typeof startHookDaemonChild>> | undefined;
+    let restarted: DaemonHarness | undefined;
+    let rpc: Awaited<ReturnType<typeof connectRpc>> | undefined;
+    try {
+      daemon = await startHookDaemonChild(env, ["search", { callId: "bg-hard" }], "hard-bg");
+      rpc = await connectRpc(daemon.endpoint);
+      const sid = await createSession(rpc, env.s.root);
+      await rpc.request("prompt", { sessionId: sid, text: "hard" });
+      await waitHookMoment(paths);
+      const oldPids = casePids(env, paths);
+      rpc.close();
+      killChildDaemon(daemon);
+      await afterHardKill(daemon, oldPids, daemon.stderrText);
+
+      setHookMode(paths, "normal");
+      restarted = await openHarness(env, [["search", { callId: "next" }]]);
+      const oldRun = latestTurnRunId(restarted.db, sid);
+      const row = restarted.db.query("SELECT status FROM runs WHERE id = ?").get(oldRun) as { status: string } | null;
+      expect(row?.status).toBe("interrupted");
+      const approved = readRun(restarted.db, oldRun).filter((e) => e.kind === "tool.approved");
+      expect(approved.some((e) => JSON.parse(e.payload).tool === "demo__act")).toBe(false);
+      await restarted.rpc.request("sessions.subscribe", { sessionId: sid });
+      await promptToEnd(restarted.rpc, sid, "next", oldRun);
+      expectOutcome(restarted.db, latestTurnRunId(restarted.db, sid), "demo__act", "ok");
+      expect(callIdsOf(env.paths.log)).toEqual(["next"]);
+      expect(effectIdsOf(env.paths.effect)).toEqual(["next"]);
+    } finally {
+      rpc?.close();
+      if (daemon) killChildDaemon(daemon);
+      if (restarted) await closeHarness(restarted).catch(() => undefined);
+    }
+    expect(await waitAllDead(casePids(env, paths), 4_500)).toEqual([]);
+  }, 15_000);
+
   test("janitor running at daemon hard kill: hook gone on win32, one record, next call works", async () => {
     const env = prepareHookEnv("hook-hard-jan");
     const paths = hookPaths(env, "fmt");
