@@ -186,6 +186,7 @@ export function skillOutsideOpenRequest(
   const status = skills.status(name);
   if (!skill || !status || skill.layer !== "project") return null;
   if (status.state !== "needs-approval") return null;
+  if (skills.approvalRemoved(name)) return null;
   if (status.check?.outcome !== "clean") return null;
   if (!opts?.resumingOutsideAsk) {
     const fresh = readSkillFresh(skill);

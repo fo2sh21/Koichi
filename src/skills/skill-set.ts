@@ -65,6 +65,7 @@ export class SkillSet {
   private shadowedSkills: { dir: string; reason: string; copyOf?: string }[] = [];
   private refusedFiles = new Map<string, string>();
   private sessionLifted = new Map<string, string>();
+  private withdrawnApprovals = new Set<string>();
   private changedNeedCheck = new Set<string>();
   private failedChecks = new Map<string, number>();
   private searchIndex: SkillSearchIndex | null = null;
@@ -164,6 +165,32 @@ export class SkillSet {
     });
   }
 
+  private refreshRemovedApprovals(): void {
+    const removed = new Set<string>();
+    for (const skill of this.skills) {
+      if (skill.layer !== "project" || skill.textOnly) continue;
+      const status = this.statusByName.get(skill.name);
+      if (status === undefined || status.state === "needs-approval") continue;
+      if (this.isApproved(skill)) {
+        this.withdrawnApprovals.delete(skill.name);
+        continue;
+      }
+      removed.add(skill.name);
+      this.withdrawnApprovals.add(skill.name);
+    }
+    if (removed.size === 0) return;
+    const previous = this.statusByName;
+    this.applyStatuses((skill) => {
+      if (removed.has(skill.name)) return false;
+      const status = previous.get(skill.name);
+      return status !== undefined && status.state !== "needs-approval";
+    });
+  }
+
+  approvalRemoved(name: string): boolean {
+    return this.withdrawnApprovals.has(name);
+  }
+
   hasSkillTool(): boolean {
     for (const skill of this.skills) {
       const status = this.statusByName.get(skill.name);
@@ -185,10 +212,12 @@ export class SkillSet {
   }
 
   statuses(): SkillStatus[] {
+    this.refreshRemovedApprovals();
     return this.skills.map((s) => this.statusByName.get(s.name)!);
   }
 
   status(name: string): SkillStatus | null {
+    this.refreshRemovedApprovals();
     return this.statusByName.get(name) ?? null;
   }
 
@@ -205,6 +234,7 @@ export class SkillSet {
   }
 
   listable(touchedPaths: readonly string[] = []): Skill[] {
+    this.refreshRemovedApprovals();
     const out: Skill[] = [];
     for (const skill of this.skills) {
       const status = this.statusByName.get(skill.name);
