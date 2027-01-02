@@ -58,7 +58,7 @@ import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
-import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify } from "./hooks-home.ts";
+import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify, warnSkippedSettledJanitors } from "./hooks-home.ts";
 import { openEngineLspForProject } from "./lsp-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { closeLanguageServers } from "../index/lsp/manager.ts";
@@ -633,13 +633,15 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
             return runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts);
           });
+          const onWarning = (w: string): void => console.error(sanitizeCliText(w));
           if (!hookSignal?.aborted) {
+            if (outcome.status === "succeeded") warnSkippedSettledJanitors(setup.execOpts.hooks, onWarning);
             await sendCliOutcomeNotify(setup.execOpts.hooks, {
               runId,
               projectRoot,
               status: outcome.status,
               pauseReason: outcome.pauseReason,
-              onWarning: (w) => console.error(sanitizeCliText(w)),
+              onWarning,
               ...(hookSignal ? { signal: hookSignal } : {}),
             });
           }
@@ -760,6 +762,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             });
           });
           if (!hookSignal?.aborted) {
+            if (outcome.status === "succeeded") warnSkippedSettledJanitors(resumeHooks, warnResumeMcp);
             await sendCliOutcomeNotify(resumeHooks, {
               runId,
               projectRoot,
@@ -903,6 +906,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
           }),
           { lsp: sliceLsp },
         );
+        if (out.status === "succeeded") warnSkippedSettledJanitors(sliceHooks, warnSlice);
       } finally {
         reportHookWarnings(sliceHooks, warnSlice);
         await closeHooks(sliceHooks);

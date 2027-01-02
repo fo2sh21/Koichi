@@ -84,6 +84,30 @@ export function warnUnapprovedHooks(
   }
 }
 
+export function warnSkippedSettledJanitors(
+  hooks: EngineHooks | undefined,
+  onWarning: ((message: string) => void) | undefined,
+): void {
+  if (!hooks || !onWarning) return;
+  const names: string[] = [];
+  try {
+    for (const use of hooks.set.look("janitor", { moment: "settled" })) {
+      if (use.state === "approved") names.push(use.hook.item.name);
+    }
+  } catch {
+    return;
+  }
+  if (names.length === 0) return;
+  const list = names.join(", ");
+  const message =
+    names.length === 1
+      ? `The settled janitor hook ${list} was skipped: settled janitors run after chat turns, not after graph runs.`
+      : `The settled janitor hooks ${list} were skipped: settled janitors run after chat turns, not after graph runs.`;
+  try {
+    onWarning(message);
+  } catch {}
+}
+
 export function openEngineHooksForProject(opts: OpenEngineHooksOptions): EngineHooks | undefined {
   const approvals = opts.approvals ?? new OutsideApprovals(opts.stateDir);
   const ownsLauncher = opts.launcher === undefined;

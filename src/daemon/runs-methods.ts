@@ -12,6 +12,8 @@ import { ERROR_CODES } from "../protocol/errors.ts";
 import { getTool } from "../tools/registry.ts";
 import type { McpSet } from "../mcp/types.ts";
 import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.ts";
+import { sanitizeCliText } from "../runtime/cli-sanitize.ts";
+import { warnSkippedSettledJanitors } from "../runtime/hooks-home.ts";
 import { PlanEnvelope } from "../protocol/files.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
@@ -168,8 +170,14 @@ async function handleRunsStart(
     signal: controller.signal,
     stoppedByProgram: () => registryFor(opts.db).get(runId)?.stoppedByProgram,
   });
+  const warned = pending.then((outcome) => {
+    if (outcome.status === "succeeded") {
+      warnSkippedSettledJanitors(setup.execOpts.hooks, (w) => console.error(sanitizeCliText(w)));
+    }
+    return outcome;
+  });
   const graphRuns = registryFor(opts.db);
-  graphRuns.set(runId, { controller, ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}), settled: pending.then(
+  graphRuns.set(runId, { controller, ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}), settled: warned.then(
     () => undefined,
     () => undefined,
   ) });

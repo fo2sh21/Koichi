@@ -57,7 +57,7 @@ Any other answer fails closed: no output, extra text, another key, another decis
 A janitor changes files without being asked by the model. It has two moments:
 
 - `edit`: after a file tool finishes and its result is recorded, inside the same workspace lease. File tools are `write_file`, `edit_file`, `hashline_edit`, `move_path` and `delete_path`. This is the default.
-- `settled`: once after the last queued follow-up, while holding the workspace lease. It does not run after an interrupted turn, a stop or a failed turn.
+- `settled`: once after the last queued follow-up, while holding the workspace lease. It does not run after an interrupted turn, a stop or a failed turn. `settled` janitors run after chat turns, not after `koichi run` or other graph runs.
 
 The hook gets this on standard input:
 
