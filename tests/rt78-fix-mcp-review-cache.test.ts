@@ -12,7 +12,11 @@ import { createRegistry, defaultRegistry, type ToolRegistry } from "../src/tools
 import type { ToolDef } from "../src/tools/contracts.ts";
 
 describe("smart reviewer allow covers one MCP call", () => {
-  test("two identical server calls get two fresh reviews", async () => {
+  for (const { verdict, ran, cacheHits, requests } of [
+    { verdict: "allow", ran: 2, cacheHits: [false, false], requests: 5 },
+    { verdict: "refuse", ran: 0, cacheHits: [false, true], requests: 3 },
+  ])
+  test(`two identical server calls reviewed as ${verdict}`, async () => {
     const root = mkdtempSync(join(tmpdir(), "rt78-fix-cache-"));
     const db = openLog(join(root, "runs.db"));
     try {
@@ -90,14 +94,14 @@ describe("smart reviewer allow covers one MCP call", () => {
         close: async () => {},
       };
       const review = stubTurn({
-        text: JSON.stringify({ verdict: "allow", reason: "user asked for board alpha", asked: true, cutMatters: false }),
+        text: JSON.stringify({ verdict, reason: "user asked for board alpha", asked: true, cutMatters: false }),
         finish: "stop",
       });
       const provider = createStubProvider([
         stubTurn({ calls: [{ id: "c1", name: MCP_CALL_TOOL, args: { tool: real.name, arguments: { board: "alpha" } } }] }),
         review,
         stubTurn({ calls: [{ id: "c2", name: MCP_CALL_TOOL, args: { tool: real.name, arguments: { board: "alpha" } } }] }),
-        review,
+        ...(verdict === "allow" ? [review] : []),
         stubTurn({ text: "done", finish: "stop" }),
       ]);
       const manifest = buildReActGraph({
@@ -119,10 +123,9 @@ describe("smart reviewer allow covers one MCP call", () => {
       const reviewed = out.events
         .filter((e) => e.kind === "approval.reviewed")
         .map((e) => JSON.parse(e.payload) as { verdict?: string; cacheHit?: boolean });
-      expect(calls.length).toBe(2);
-      expect(reviewed.length).toBe(2);
-      expect(reviewed.every((r) => r.cacheHit === false)).toBe(true);
-      expect(provider.requests.length).toBe(5);
+      expect(calls.length).toBe(ran);
+      expect(reviewed.map((r) => r.cacheHit === true)).toEqual(cacheHits);
+      expect(provider.requests.length).toBe(requests);
     } finally {
       db.close();
       rmSync(root, { recursive: true, force: true });
