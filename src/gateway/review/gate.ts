@@ -151,7 +151,7 @@ export async function runReviewer(input: {
     return { ...reviewed, verdict: "ask" };
   };
 
-  const cached = findCachedReview(db, sessionId, callHash);
+  const cached = evidence?.mcp ? null : findCachedReview(db, sessionId, callHash);
   if (cached) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
 
   if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
