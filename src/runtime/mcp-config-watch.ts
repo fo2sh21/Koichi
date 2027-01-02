@@ -1,8 +1,6 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { isFolderTrusted, trustedFoldersPath } from "../config/folder-trust.ts";
 import { loadMcpServers, type McpLayerErrors } from "../config/mcp.ts";
-import { trustStorePath } from "../config/trust.ts";
 import { APP_DIR } from "../core/app-name.ts";
 import type { McpConfig, McpServerEntry } from "../mcp/types.ts";
 import type { OutsideLayer } from "../outside/item.ts";
@@ -13,7 +11,6 @@ export interface McpWatchSnapshot {
   config: McpConfig;
   fingerprints: Map<string, string>;
   layerErrors: McpLayerErrors;
-  trusted: boolean;
 }
 
 export interface McpConfigWatch {
@@ -56,15 +53,13 @@ export function sortMcpServers(entries: readonly McpServerEntry[]): McpServerEnt
   );
 }
 
-function configFileSignature(input: { stateDir: string; projectRoot: string; userPath: string }): string {
+function configFileSignature(input: { projectRoot: string; userPath: string }): string {
   const paths = [
     input.userPath,
     join(input.projectRoot, APP_DIR, "config.local.json"),
     join(input.projectRoot, APP_DIR, "config.json"),
-    trustStorePath(input.stateDir),
-    trustedFoldersPath(input.stateDir),
   ];
-  const files = paths
+  return paths
     .map((path) => {
       try {
         const stat = statSync(path, { bigint: true });
@@ -74,11 +69,10 @@ function configFileSignature(input: { stateDir: string; projectRoot: string; use
       }
     })
     .join("|");
-  return `${files}|trust:${isFolderTrusted(input.stateDir, input.projectRoot) ? 1 : 0}`;
 }
 
-function snapshotOf(config: McpConfig, layerErrors: McpLayerErrors, trusted: boolean): McpWatchSnapshot {
-  return { config, fingerprints: fingerprintsOf(config), layerErrors: { ...layerErrors }, trusted };
+function snapshotOf(config: McpConfig, layerErrors: McpLayerErrors): McpWatchSnapshot {
+  return { config, fingerprints: fingerprintsOf(config), layerErrors: { ...layerErrors } };
 }
 
 export function createMcpConfigWatch(input: {
@@ -108,8 +102,7 @@ export function createMcpConfigWatch(input: {
       layerErrors.local ??= message;
       layerErrors.project ??= message;
     }
-    const trusted = isFolderTrusted(input.stateDir, input.projectRoot);
-    const snapshot = snapshotOf(config ?? { servers: [], showInFull: [], errors: [] }, layerErrors, trusted);
+    const snapshot = snapshotOf(config ?? { servers: [], showInFull: [], errors: [] }, layerErrors);
     cached = snapshot;
     lastSignature = signature;
     return snapshot;
@@ -123,7 +116,7 @@ export function createMcpConfigWatch(input: {
     },
 
     seed(config, layerErrors = {}) {
-      cached = snapshotOf(config, layerErrors, isFolderTrusted(input.stateDir, input.projectRoot));
+      cached = snapshotOf(config, layerErrors);
       lastSignature = initialSignature;
     },
 
@@ -147,7 +140,7 @@ export function createMcpConfigWatch(input: {
           errors.project ??= message;
         }
       }
-      cached = snapshotOf(config, errors, isFolderTrusted(input.stateDir, input.projectRoot));
+      cached = snapshotOf(config, errors);
       lastSignature = signature;
     },
   };

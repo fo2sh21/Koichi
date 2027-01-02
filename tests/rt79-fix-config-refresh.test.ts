@@ -3,7 +3,6 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
-import { trustFolder, trustedFoldersPath } from "../src/config/folder-trust.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
@@ -265,33 +264,6 @@ async function toolFailure(p: Promise<unknown>): Promise<Error> {
 }
 
 describe("rt79 fix settings watch and search", () => {
-  test("removing folder trust refuses the next project call and leaves a user server working", async () => {
-    const s = settingsScratch("rt79-fix-watch-trust-");
-    let session: ReturnType<typeof createSessionMcp> | undefined;
-    try {
-      s.writeUser({ mine: s.server(s.toolsA) });
-      s.writeProject({ theirs: s.projectServer(s.toolsB) });
-      s.approveAll();
-      trustFolder(s.stateDir, s.projectRoot);
-      const config = s.load();
-      session = createSessionMcp({ stateDir: s.stateDir, projectRoot: s.projectRoot, config, userPath: s.userPath });
-      expect(await session.search({ server: "theirs" }, callCtx(s.projectRoot))).toContain("theirs__other");
-      expect(await session.search({ server: "mine" }, callCtx(s.projectRoot))).toContain("mine__echo");
-      rmSync(trustedFoldersPath(s.stateDir), { force: true });
-      const refused = await session.search({ server: "theirs" }, callCtx(s.projectRoot));
-      expect(refused).toMatch(/not trusted|trust/i);
-      expect(refused).not.toContain("theirs__other");
-      expect(await session.search({ server: "mine" }, callCtx(s.projectRoot))).toContain("mine__echo");
-      const err = await toolFailure(toolCall(session, "theirs__other", { text: "x" }, s.projectRoot));
-      expect(err.message).toMatch(/not trusted|trust/i);
-      expect(await toolCall(session, "mine__echo", { text: "ok" }, s.projectRoot)).toContain("ok");
-    } finally {
-      await session?.close().catch(() => {});
-      await new Promise((r) => setTimeout(r, 100));
-      rmSync(s.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    }
-  }, 20000);
-
   test("a session sync is not undone by an older cached config", async () => {
     const s = settingsScratch("rt79-fix-watch-sync-");
     let session: ReturnType<typeof createSessionMcp> | undefined;

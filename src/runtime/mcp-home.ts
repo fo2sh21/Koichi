@@ -1,4 +1,3 @@
-import { isFolderTrusted } from "../config/folder-trust.ts";
 import { isMcpEntryApproved, loadMcpServers, registerMcpConfigSecrets, type McpLayerErrors } from "../config/mcp.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
@@ -128,14 +127,9 @@ export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | unde
   watch.seed(config, layerErrors);
   const expected = fingerprintsOf(config);
   const layers = new Map(config.servers.map((entry) => [entry.item.name, entry.item.layer]));
-  let sawTrusted = isFolderTrusted(opts.stateDir, opts.projectRoot);
   const checkServer = (server: string) => {
     const snapshot = watch.snapshot();
-    if (snapshot.trusted) sawTrusted = true;
     const layer = layers.get(server) ?? snapshot.config.servers.find((entry) => entry.item.name === server)?.item.layer;
-    if (sawTrusted && !snapshot.trusted && layer !== "user") {
-      return { ok: false as const, reason: serverFolderUntrusted(server, true) };
-    }
     if (layer !== undefined) {
       if (layerReadError(snapshot.layerErrors, layer) !== null) {
         return { ok: false as const, reason: serverSettingsUnreadable(server, true) };
@@ -178,12 +172,6 @@ function serverSettingsUnreadable(server: string, newRunNeeded: boolean): string
     : `Server "${server}" settings could not be read; search for the tool again.`;
 }
 
-function serverFolderUntrusted(server: string, newRunNeeded: boolean): string {
-  return newRunNeeded
-    ? `Server "${server}" cannot be used because the project folder is no longer trusted; start a new run.`
-    : `Server "${server}" cannot be used because the project folder is no longer trusted; search for the tool again.`;
-}
-
 function builtinToolNames(): Set<string> {
   const names = new Set<string>([MCP_SEARCH_TOOL.toLowerCase(), MCP_CALL_TOOL.toLowerCase()]);
   for (const name of defaultCatalog().knownTools) names.add(name.toLowerCase());
@@ -221,7 +209,6 @@ export function createSessionMcp(opts: McpWiringOverrides & {
   let syncImpl: ((config: McpConfig) => boolean) | undefined;
   const userPath = opts.userPath ?? cliUserConfigPath(opts.stateDir);
   const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath });
-  let sawTrusted = isFolderTrusted(opts.stateDir, opts.projectRoot);
   const configForSnapshot = (snapshot: McpWatchSnapshot): McpConfig => {
     const inSnapshot = new Set(snapshot.config.servers.map((entry) => entry.item.name));
     const preserved: McpServerEntry[] = [];
@@ -233,7 +220,6 @@ export function createSessionMcp(opts: McpWiringOverrides & {
     return { ...snapshot.config, servers: sortMcpServers([...snapshot.config.servers, ...preserved]) };
   };
   const serverBlockReason = (snapshot: McpWatchSnapshot, server: string, layer: OutsideLayer | undefined): string | null => {
-    if (sawTrusted && !snapshot.trusted && layer !== "user") return serverFolderUntrusted(server, false);
     if (layer !== undefined) {
       if (layerReadError(snapshot.layerErrors, layer) !== null) return serverSettingsUnreadable(server, false);
     } else if (Object.values(snapshot.layerErrors).some((message) => message !== undefined)) {
@@ -243,7 +229,6 @@ export function createSessionMcp(opts: McpWiringOverrides & {
   };
   const checkServer = (server: string) => {
     const snapshot = watch.snapshot();
-    if (snapshot.trusted) sawTrusted = true;
     const slot = slots.get(server);
     const layer = slot?.entry.item.layer ?? snapshot.config.servers.find((entry) => entry.item.name === server)?.item.layer;
     const blocked = serverBlockReason(snapshot, server, layer);
@@ -436,12 +421,8 @@ export function createSessionMcp(opts: McpWiringOverrides & {
 
     async search(args, callCtx) {
       const snapshot = watch.snapshot();
-      if (snapshot.trusted) sawTrusted = true;
-      if (!closed) applySync(configForSnapshot(snapshot));
+        if (!closed) applySync(configForSnapshot(snapshot));
       const blockedFor = (slot: ServerSlot): string | null => {
-        if (sawTrusted && !snapshot.trusted && slot.entry.item.layer !== "user") {
-          return serverFolderUntrusted(slot.entry.item.name, false);
-        }
         if (layerReadError(snapshot.layerErrors, slot.entry.item.layer) !== null) {
           return serverSettingsUnreadable(slot.entry.item.name, false);
         }
