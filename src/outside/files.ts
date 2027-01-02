@@ -148,7 +148,7 @@ export function namedPath(text: string, projectRoot: string | undefined): NamedP
 /** Every file below `root`, by relative path. A link is kept as the place it points to, which must be inside. */
 export function hashFolder(root: string, digestFile?: (file: string) => string): Record<string, string> {
   const base = realpathSync.native(root);
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   let files = 0;
   let bytes = 0;
   const visit = (folder: string): void => {

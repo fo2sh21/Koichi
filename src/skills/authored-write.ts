@@ -244,7 +244,7 @@ function entriesEqual(a: Record<string, string>, b: Record<string, string>): boo
 }
 
 function removeSubtree(entries: Record<string, string>, relPath: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   const prefix = `${relPath}/`;
   for (const [k, v] of Object.entries(entries)) {
     if (k === relPath || k.startsWith(prefix)) continue;
@@ -258,7 +258,7 @@ function moveSubtree(
   fromRel: string,
   toRel: string,
 ): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (fromRel === "") {
     for (const [k, v] of Object.entries(fromEntries)) {
       const dest = toRel === "" ? k : `${toRel}/${k}`;
