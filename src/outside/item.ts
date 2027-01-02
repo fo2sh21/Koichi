@@ -15,6 +15,7 @@ export type OutsideRun =
 const OWN_LABELS: Partial<Record<OutsideKind, string>> = {
   "mcp-server": "MCP server",
   hook: "hook",
+  guide: "guide",
   "language-server": "language server",
 };
 
