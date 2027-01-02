@@ -28,6 +28,8 @@ export const MAX_GUIDE_DISPLAY_CHARS = 4_000;
 export const MAX_CONCURRENT_STARTS = 4;
 export const MAX_UNANSWERED_CHECK_ATTEMPTS = 3;
 
+export type McpServerCheck = (server: string) => { ok: true } | { ok: false; reason: string };
+
 const checkAttempts = new WeakMap<object, Map<string, number>>();
 const checkWarnings = new WeakMap<object, Set<string>>();
 const loginWarnings = new WeakMap<object, Map<string, string>>();
@@ -234,8 +236,17 @@ export async function runMcpCall(
   conn: McpConnections,
   exec: McpToolExecution,
   callCtx: McpCallContext,
+  checkServer?: McpServerCheck,
 ): Promise<McpCallResult> {
+  const verifyServer = async (): Promise<void> => {
+    const checked = checkServer?.(exec.server);
+    if (checked && !checked.ok) {
+      await conn.stopServer(exec.server);
+      throw new Error(checked.reason);
+    }
+  };
   try {
+    await verifyServer();
     const live = await beforeMcpCall(exec.server, async () => {
       const entry = entries.get(exec.server);
       if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
@@ -269,6 +280,7 @@ export async function runMcpCall(
       }
       return live;
     });
+    await verifyServer();
     if (exec.isResource) {
       return await live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
     }

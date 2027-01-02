@@ -222,16 +222,21 @@ function layerConfig(
   layer: OutsideLayer,
   warnings: string[],
   onDisabled?: (entry: McpServerEntry) => void,
+  readErrors?: string[],
 ): McpConfig | null {
   let value: unknown;
   try {
     value = parseJsonc(text);
   } catch {
-    warnings.push(`operator config ${path}: invalid JSON, ignored`);
+    const msg = `operator config ${path}: invalid JSON, ignored`;
+    warnings.push(msg);
+    readErrors?.push(msg);
     return null;
   }
   if (!isPlainObject(value)) {
-    warnings.push(`operator config ${path}: must be a JSON object, ignored`);
+    const msg = `operator config ${path}: must be a JSON object, ignored`;
+    warnings.push(msg);
+    readErrors?.push(msg);
     return null;
   }
   if (!Object.hasOwn(value, "mcp")) return null;
@@ -241,21 +246,30 @@ function layerConfig(
     warnings.push(...local);
     return parsed;
   } catch (e) {
-    warnings.push(e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    warnings.push(msg);
+    readErrors?.push(msg);
     return null;
   }
 }
 
-function readUserFile(path: string, warnings: string[], onDisabled?: (entry: McpServerEntry) => void): McpConfig | null {
+function readUserFile(
+  path: string,
+  warnings: string[],
+  onDisabled?: (entry: McpServerEntry) => void,
+  readErrors?: string[],
+): McpConfig | null {
   if (!existsSync(path)) return null;
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch {
-    warnings.push(`operator config ${path}: could not be read, ignored`);
+    const msg = `operator config ${path}: could not be read, ignored`;
+    warnings.push(msg);
+    readErrors?.push(msg);
     return null;
   }
-  return layerConfig(path, text, "user", warnings, onDisabled);
+  return layerConfig(path, text, "user", warnings, onDisabled, readErrors);
 }
 
 function readProjectFile(
@@ -265,6 +279,7 @@ function readProjectFile(
   layer: "local" | "project",
   warnings: string[],
   onDisabled?: (entry: McpServerEntry) => void,
+  readErrors?: string[],
 ): McpConfig | null {
   const found = resolveProjectConfig(projectRoot, relPath, displayPath);
   if (found.status === "missing") return null;
@@ -276,10 +291,12 @@ function readProjectFile(
   try {
     text = readFileSync(found.abs, "utf8");
   } catch {
-    warnings.push(`operator config ${displayPath}: could not be read, ignored`);
+    const msg = `operator config ${displayPath}: could not be read, ignored`;
+    warnings.push(msg);
+    readErrors?.push(msg);
     return null;
   }
-  return layerConfig(displayPath, text, layer, warnings, onDisabled);
+  return layerConfig(displayPath, text, layer, warnings, onDisabled, readErrors);
 }
 
 export interface LoadMcpServersOptions {
@@ -289,13 +306,14 @@ export interface LoadMcpServersOptions {
   stateDir?: string;
   env?: NodeJS.ProcessEnv;
   disabledOut?: McpServerEntry[];
+  readErrors?: string[];
 }
 
 export function loadMcpServers(o: LoadMcpServersOptions): McpConfig {
   const onDisabled = o.disabledOut ? (entry: McpServerEntry) => o.disabledOut!.push(entry) : undefined;
-  const user = readUserFile(o.userPath, o.warnings, onDisabled);
-  const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings, onDisabled);
-  const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings, onDisabled);
+  const user = readUserFile(o.userPath, o.warnings, onDisabled, o.readErrors);
+  const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings, onDisabled, o.readErrors);
+  const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings, onDisabled, o.readErrors);
   const layers: readonly (readonly [OutsideLayer, McpConfig | null])[] = [
     ["user", user],
     ["local", local],

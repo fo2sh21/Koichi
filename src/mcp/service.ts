@@ -35,6 +35,7 @@ import {
   mcpLoginWarnings,
   runMcpCall,
   searchMcpServers,
+  type McpServerCheck,
 } from "./service-ops.ts";
 import {
   MCP_CALL_TOOL,
@@ -67,6 +68,7 @@ export interface CreateMcpSetOptions {
   fetchFor?: (item: OutsideItem) => CheckedFetch;
   loginFor?: (entry: McpServerEntry) => McpLogin | undefined;
   env?: Readonly<Record<string, string | undefined>>;
+  checkServer?: McpServerCheck;
 }
 
 export interface ShownInFullTool {
@@ -265,7 +267,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
   };
 
   const runCall = (_mcp: McpSet, exec: McpToolExecution, callCtx: McpCallContext) =>
-    runMcpCall(entries, store, conn, exec, callCtx);
+    runMcpCall(entries, store, conn, exec, callCtx, opts.checkServer);
 
   const buildTool = (server: string, state: McpToolState, warn: boolean): ToolDef | undefined => {
     const cacheKey = `${server}\0${state.definition.name}\0${state.defHash}`;

@@ -28,6 +28,7 @@ export interface McpConnections {
   setRemembered(server: string, itemHash: string, val: McpRemembered): McpRemembered;
   liveClientFor(sessionId: string, server: string): { client: McpClient; itemHash: string } | null;
   dropClient(sessionId: string, server: string): Promise<void>;
+  stopServer(server: string): Promise<void>;
   ensureClient(entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }>;
   stopSession(sessionId: string): Promise<void>;
   close(): Promise<void>;
@@ -228,6 +229,11 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     if (rec) await terminateMcpClient(rec.client).catch(() => {});
   };
 
+  const stopServer = async (server: string): Promise<void> => {
+    approvalCache.delete(server);
+    await stopServerClients(server);
+  };
+
   const ensureClient = async (entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }> => {
     const server = entry.item.name;
     const key = clientKey(callCtx.sessionId, server);
@@ -314,6 +320,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     setRemembered,
     liveClientFor,
     dropClient,
+    stopServer,
     ensureClient,
 
     async stopSession(sessionId) {

@@ -1,4 +1,7 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { isMcpEntryApproved, loadMcpServers, registerMcpConfigSecrets } from "../config/mcp.ts";
+import { APP_DIR } from "../core/app-name.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
@@ -50,7 +53,7 @@ export interface SessionMcp extends McpService {
 export function loadMcpConfigForProject(
   stateDir: string,
   projectRoot: string,
-  opts?: { userPath?: string; warnings?: string[] },
+  opts?: { userPath?: string; warnings?: string[]; readErrors?: string[] },
 ): McpConfig {
   const warnings = opts?.warnings ?? [];
   return loadMcpServers({
@@ -58,6 +61,7 @@ export function loadMcpConfigForProject(
     projectRoot,
     stateDir,
     warnings,
+    ...(opts?.readErrors ? { readErrors: opts.readErrors } : {}),
   });
 }
 
@@ -104,12 +108,22 @@ export function reportMcpWarnings(mcp: object | undefined, onWarning?: (message:
 
 export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | undefined {
   const warnings = opts.warnings ?? [];
+  const userPath = opts.userPath ?? cliUserConfigPath(opts.stateDir);
   const config = loadMcpConfigForProject(opts.stateDir, opts.projectRoot, {
-    userPath: opts.userPath,
+    userPath,
     warnings,
   });
   reportMcpMessages(warnings, config, opts.onWarning);
   if (config.servers.length === 0) return undefined;
+  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath, initial: config });
+  const expected = fingerprintsOf(config);
+  const checkServer = (server: string) => {
+    const snapshot = watch();
+    if (!snapshot.ok) return { ok: false as const, reason: serverSettingsUnreadable(server) };
+    const expectedFp = expected.get(server);
+    if (expectedFp !== undefined && snapshot.fingerprints.get(server) === expectedFp) return { ok: true as const };
+    return { ok: false as const, reason: serverSettingsChanged(server) };
+  };
   const approvals = opts.approvals ?? new OutsideApprovals(opts.stateDir);
   // Each MCP set owns its launcher so closing one run never stops another run's servers.
   const launcher = new OutsideLauncher({ stateDir: opts.stateDir, approvals });
@@ -123,6 +137,7 @@ export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | unde
     launcher,
     store,
     allowed,
+    checkServer,
     ...mcpWiringOverrides({ ...opts, stateDir: opts.stateDir }),
     ...(opts.clientLimits ? { clientLimits: opts.clientLimits } : {}),
   });
@@ -139,6 +154,72 @@ function entryFingerprint(entry: McpServerEntry): string {
     headers: item.headers,
     settings: item.settings,
   });
+}
+
+function serverSettingsChanged(server: string): string {
+  return `Server "${server}" settings changed; search for the tool again.`;
+}
+
+function serverSettingsUnreadable(server: string): string {
+  return `Server "${server}" settings could not be read; search for the tool again.`;
+}
+
+function fingerprintsOf(config: McpConfig): Map<string, string> {
+  return new Map(config.servers.map((entry) => [entry.item.name, entryFingerprint(entry)]));
+}
+
+type ConfigWatchResult =
+  | { ok: true; config: McpConfig; fingerprints: Map<string, string> }
+  | { ok: false; reason: string };
+
+function configFileSignature(stateDir: string, projectRoot: string, userPath: string): string {
+  const paths = [
+    userPath,
+    join(projectRoot, APP_DIR, "config.local.json"),
+    join(projectRoot, APP_DIR, "config.json"),
+  ];
+  return paths
+    .map((path) => {
+      try {
+        const stat = statSync(path, { bigint: true });
+        return `${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}:${stat.ino}`;
+      } catch (err) {
+        return `missing:${String((err as { code?: unknown } | null)?.code ?? "")}`;
+      }
+    })
+    .join("|");
+}
+
+function createMcpConfigWatch(input: {
+  stateDir: string;
+  projectRoot: string;
+  userPath: string;
+  initial: McpConfig;
+}): () => ConfigWatchResult {
+  let lastSignature = configFileSignature(input.stateDir, input.projectRoot, input.userPath);
+  let cached: ConfigWatchResult = { ok: true, config: input.initial, fingerprints: fingerprintsOf(input.initial) };
+  return () => {
+    const signature = configFileSignature(input.stateDir, input.projectRoot, input.userPath);
+    if (signature === lastSignature) return cached;
+    const warnings: string[] = [];
+    const readErrors: string[] = [];
+    let config: McpConfig | null = null;
+    try {
+      config = loadMcpConfigForProject(input.stateDir, input.projectRoot, {
+        userPath: input.userPath,
+        warnings,
+        readErrors,
+      });
+    } catch (err) {
+      readErrors.push(err instanceof Error ? err.message : String(err));
+    }
+    lastSignature = signature;
+    cached =
+      config !== null && readErrors.length === 0
+        ? { ok: true, config, fingerprints: fingerprintsOf(config) }
+        : { ok: false, reason: readErrors[0] ?? "could not read the MCP config" };
+    return cached;
+  };
 }
 
 function builtinToolNames(): Set<string> {
@@ -158,6 +239,7 @@ export function createSessionMcp(opts: McpWiringOverrides & {
   stateDir: string;
   projectRoot: string;
   config: McpConfig;
+  userPath?: string;
   approvals?: OutsideApprovals;
   store?: McpDefinitionStore;
   allowed?: AllowedTools;
@@ -174,6 +256,18 @@ export function createSessionMcp(opts: McpWiringOverrides & {
   let mergedWarnings: string[] = [];
   let closed = false;
   let cachedBuiltins: Set<string> | undefined;
+  let syncImpl: ((config: McpConfig) => boolean) | undefined;
+  const userPath = opts.userPath ?? cliUserConfigPath(opts.stateDir);
+  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath, initial: opts.config });
+  const checkServer = (server: string) => {
+    const snapshot = watch();
+    if (!snapshot.ok) return { ok: false as const, reason: serverSettingsUnreadable(server) };
+    const slot = slots.get(server);
+    const fresh = snapshot.fingerprints.get(server);
+    if (slot && fresh !== undefined && slot.fingerprint === fresh) return { ok: true as const };
+    syncImpl?.(snapshot.config);
+    return { ok: false as const, reason: serverSettingsChanged(server) };
+  };
 
   const getBuiltins = (): Set<string> => (cachedBuiltins ??= builtinToolNames());
 
@@ -194,6 +288,7 @@ export function createSessionMcp(opts: McpWiringOverrides & {
       launcher,
       store,
       allowed,
+      checkServer,
       ...wiring,
       ...(opts.clientLimits ? { clientLimits: opts.clientLimits } : {}),
     });
@@ -234,6 +329,7 @@ export function createSessionMcp(opts: McpWiringOverrides & {
     showInFull = [...config.showInFull];
     return order.length > 0;
   };
+  syncImpl = sync;
 
   sync(opts.config);
 
