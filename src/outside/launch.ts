@@ -6,7 +6,7 @@ import { ensureStateSubdir } from "../core/state-dir.ts";
 import { containedIn, rootRealOf } from "../tools/contracts.ts";
 import { childEnv } from "../tools/run_cmd/env.ts";
 import type { OutsideApprovals } from "./approvals.ts";
-import { envWithoutRoots, inspectItem, type Inspected } from "./inspect.ts";
+import { envWithoutRoots, inspectItem, type DigestCache, type Inspected } from "./inspect.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "./item.ts";
 import { OutsideProcess, OutsideProcessError } from "./process.ts";
 
@@ -135,10 +135,10 @@ export class OutsideLauncher {
   }
 
   /** Inspects the item as approvedNow does, without looking at the approvals file. */
-  inspectNow(item: OutsideItem, projectRoot: string): Inspected {
+  inspectNow(item: OutsideItem, projectRoot: string, digestCache?: DigestCache): Inspected {
     const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
     const env = envWithoutRoots(this.opts.env ?? process.env, roots);
-    return inspectItem(item, { projectRoot, env });
+    return inspectItem(item, { projectRoot, env, ...(digestCache ? { digestCache } : {}) });
   }
 
   /** True while the approval the server started with is still recorded and the definition and code files are unchanged. */

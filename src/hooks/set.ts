@@ -1,7 +1,7 @@
 import { readHookConfig } from "../config/hooks.ts";
 import { sha256Hex } from "../core/state-dir.ts";
 import { outsideApprovalsPath, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
-import type { Inspected } from "../outside/inspect.ts";
+import type { DigestCache, Inspected } from "../outside/inspect.ts";
 import type { OutsideItem, OutsideLayer } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import type { BrokenHook, HookDefinition, HookJob } from "./types.ts";
@@ -84,6 +84,7 @@ export class HookSet {
   private readonly initial = new Map<string, Snapshot>();
   private readonly initialOrder: Snapshot[] = [];
   private readonly warningList: string[] = [];
+  private readonly digestCache: DigestCache = new Map();
 
   private constructor(opts: HookSetOptions) {
     this.projectRoot = opts.projectRoot;
@@ -318,7 +319,7 @@ export class HookSet {
 
   private inspect(hook: HookDefinition): { seen: Inspected | null; error: string | null } {
     try {
-      return { seen: this.launcher.inspectNow(hook.item, this.projectRoot), error: null };
+      return { seen: this.launcher.inspectNow(hook.item, this.projectRoot, this.digestCache), error: null };
     } catch (e) {
       return { seen: null, error: e instanceof Error ? e.message : String(e) };
     }

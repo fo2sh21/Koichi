@@ -35,15 +35,18 @@ export interface Inspected {
   readonly scriptText?: string;
 }
 
+export type DigestCache = Map<string, { signature: string; digest: string }>;
+
 export interface InspectOptions {
   /** The folder of the running session, whose programs a bare name must never find. */
   readonly projectRoot: string;
   readonly env?: NodeJS.ProcessEnv;
   /** Only for checks of a running program, which read `codeHash` alone: data files are skipped. Starts never pass this. */
   readonly codeFileCache?: Map<string, { signature: string; digest: string }>;
+  /** Reuses file digests while stats are unchanged, for every file, and skips nothing. Never used for script files. */
+  readonly digestCache?: DigestCache;
 }
 
-type DigestCache = NonNullable<InspectOptions["codeFileCache"]>;
 const CODE_CACHE_LIMIT = 10_000;
 
 function cachedDigest(abs: string, label: string, maxBytes: number | undefined, cache: DigestCache | undefined): string {
@@ -76,7 +79,7 @@ function startsWithShebang(abs: string): boolean {
   }
 }
 
-function isCodeFile(abs: string): boolean {
+function isCodeFileUncached(abs: string): boolean {
   if (CODE_FILE.test(abs) || startsWithShebang(abs)) return true;
   let real: string;
   try {
@@ -85,6 +88,34 @@ function isCodeFile(abs: string): boolean {
     return false;
   }
   return real !== abs && (CODE_FILE.test(real) || startsWithShebang(real));
+}
+
+const codeClassCaches = new WeakMap<DigestCache, Map<string, { signature: string; code: boolean }>>();
+
+function isCodeFile(abs: string, digestCache?: DigestCache): boolean {
+  let cache: Map<string, { signature: string; code: boolean }> | undefined;
+  let signature: string | null = null;
+  if (digestCache) {
+    cache = codeClassCaches.get(digestCache);
+    if (!cache) {
+      cache = new Map();
+      codeClassCaches.set(digestCache, cache);
+    }
+    try {
+      const st = statSync(abs, { bigint: true });
+      signature = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    } catch {}
+    if (signature !== null) {
+      const hit = cache.get(abs);
+      if (hit?.signature === signature) return hit.code;
+    }
+  }
+  const code = isCodeFileUncached(abs);
+  if (cache && signature !== null) {
+    if (cache.size >= CODE_CACHE_LIMIT) cache.clear();
+    cache.set(abs, { signature, code });
+  }
+  return code;
 }
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
@@ -249,6 +280,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const programKey = programName(command);
   const interpreter = INTERPRETER.test(programKey);
   const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
+  const checkCodeFile = (abs: string): boolean => isCodeFile(abs, opts.digestCache);
   const ignoreData = item.kind === "mcp-server" && item.layer === "user";
   const dataSeen = new Set<string>();
   const noteData = (label: string): void => {
@@ -258,12 +290,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     dataSeen.add(label);
   };
   const addFile = (label: string, abs: string, code = false, forceLimit = false): void => {
-    const codeFile = code || isCodeFile(abs);
+    const codeFile = code || checkCodeFile(abs);
     if (!codeFile && ignoreData) return noteData(label);
-    if (!codeFile && opts.codeFileCache) return;
+    if (!codeFile && opts.codeFileCache && !opts.digestCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" || forceLimit ? MAX_PROJECT_FILE_BYTES : undefined;
-    const digest = cachedDigest(abs, label, maxBytes, codeFile ? opts.codeFileCache : undefined);
+    const cache = opts.digestCache ?? (codeFile ? opts.codeFileCache : undefined);
+    const digest = cachedDigest(abs, label, maxBytes, cache);
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
     if (codeFile) { codeKeys.add(key); dataSeen.delete(label); }
@@ -272,7 +305,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (!code && ignoreData) return noteData(label);
     const prefix = label === "." ? "" : `${label}/`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
-    const cache = code ? opts.codeFileCache : undefined;
+    const cache = opts.digestCache ?? (code ? opts.codeFileCache : undefined);
     const entries = hashFolder(abs, (file) => cachedDigest(file, label, maxBytes, cache));
     for (const [name, hash] of Object.entries(entries)) {
       const key = `file ${prefix}${name}`;
@@ -285,7 +318,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     addFile,
     addFolder,
     requirePath,
-    isCodeFile,
+    isCodeFile: checkCodeFile,
   });
   parts["command"] = sha256Hex(command);
   // A well-known runner or interpreter found on the PATH is updated often; the package version or script it runs is the pin.
@@ -330,7 +363,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     }
     if (beginApp) appArgs = true;
     const checkCandidates = (): void => {
-      checkArgCandidates(item, value, `argument ${i + 1}`, { addFile, noteData, notCovered, isCoveredByCode, isCodeFile });
+      checkArgCandidates(item, value, `argument ${i + 1}`, { addFile, noteData, notCovered, isCoveredByCode, isCodeFile: checkCodeFile });
     };
     if (!path) {
       checkCandidates();
