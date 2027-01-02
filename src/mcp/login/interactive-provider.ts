@@ -34,6 +34,7 @@ export interface InteractiveProviderOptions {
   redirectUrl: string;
   state: string;
   now?: () => number;
+  signal?: AbortSignal;
 }
 
 export interface InteractiveLoginProvider extends OAuthClientProvider {
@@ -147,7 +148,10 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
           ? { authorizationResponseIssParameterSupported: meta.authorization_response_iss_parameter_supported }
           : {}),
       };
-      await withLoginLock(opts.stateDir, keyHash, () => saveIssuerRecord(opts.keychain, keyHash, record));
+      await withLoginLock(opts.stateDir, keyHash, async () => {
+        if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+        await saveIssuerRecord(opts.keychain, keyHash, record);
+      });
     },
     redirectToAuthorization(authorizationUrl: URL) {
       const safe = assertSafeLoginUrl(authorizationUrl, "The login page address", allowLoopback);

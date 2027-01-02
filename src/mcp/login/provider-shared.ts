@@ -80,6 +80,7 @@ export function markLoggedOut(keyHash: string): void {
 export interface SecretFetchOptions {
   allowLoopback?: boolean;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export function withLoginLock<T>(stateDir: string, keyHash: string, fn: () => Promise<T>): Promise<T> {
@@ -131,17 +132,26 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
       controller.abort(new Error("the login server did not answer in time"));
     }, timeoutMs);
     timer.unref?.();
+    const loginSignal = opts.signal;
+    const onLoginAbort = () => {
+      controller.abort(loginSignal?.reason ?? new Error("Login was cancelled."));
+    };
+    if (loginSignal?.aborted) {
+      clearTimeout(timer);
+      onLoginAbort();
+      throw controller.signal.reason;
+    }
+    loginSignal?.addEventListener("abort", onLoginAbort, { once: true });
     const callerSignal = init?.signal ?? undefined;
     const onCallerAbort = () => {
       controller.abort(callerSignal?.reason ?? new Error("login request was cancelled"));
     };
-    if (callerSignal?.aborted) {
-      clearTimeout(timer);
-      onCallerAbort();
-      throw controller.signal.reason;
-    }
-    callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
     try {
+      if (callerSignal?.aborted) {
+        onCallerAbort();
+        throw controller.signal.reason;
+      }
+      callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
       const response = await baseFetch(safeUrl, { ...init, signal: controller.signal });
       let body: Uint8Array<ArrayBuffer> | null = null;
       if (!isNullBodyStatus(response.status)) {
@@ -163,6 +173,7 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
       throw err;
     } finally {
       clearTimeout(timer);
+      loginSignal?.removeEventListener("abort", onLoginAbort);
       callerSignal?.removeEventListener("abort", onCallerAbort);
     }
   };

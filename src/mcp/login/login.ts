@@ -108,12 +108,15 @@ function toPlainLoginError(err: unknown, server: string, discovery?: OAuthDiscov
 
 export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
   const keychain = requireKeychain(opts.keychain);
-  if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+  const throwIfCancelled = (): void => {
+    if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+  };
+  throwIfCancelled();
   const address = opts.address ?? opts.identity.address;
   const identity: LoginIdentity = { ...opts.identity, address };
   const serverUrl = assertSafeLoginUrl(address, "The server address", true);
   const allowLoopback = isLoopbackHostname(serverUrl.hostname);
-  const secretFetch = wrapSecretFetch(opts.fetch, { allowLoopback });
+  const secretFetch = wrapSecretFetch(opts.fetch, { allowLoopback, ...(opts.signal ? { signal: opts.signal } : {}) });
   const openFn = opts.open ?? ((url: URL) => openInBrowser(url, { projectRoot: opts.identity.projectRoot }));
 
   const state = generateLoginState();
@@ -124,6 +127,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
   });
 
   try {
+    throwIfCancelled();
     const provider = createInteractiveProvider({
       identity,
       keychain,
@@ -131,16 +135,20 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
       redirectUrl: callback.redirectUrl,
       state,
       ...(opts.now ? { now: opts.now } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
 
+    throwIfCancelled();
     const first = await auth(provider, {
       serverUrl,
       fetchFn: secretFetch,
       forceReauthorization: true,
     }).catch((err) => {
+      if (opts.signal?.aborted) throw new Error("Login was cancelled.");
       throw toPlainLoginError(err, identity.server, provider.savedDiscoveryState);
     });
 
+    throwIfCancelled();
     if (first === "AUTHORIZED") return;
     provider.freezeDiscovery();
     const authUrl = provider.capturedAuthorizationUrl;
@@ -149,6 +157,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     }
 
     const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address", allowLoopback);
+    throwIfCancelled();
     // URL.host produces punycode (xn--) ASCII form and includes non-default ports.
     const host = safeAuthUrl.host;
     const origins = provider.loginOrigins;
@@ -172,15 +181,18 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     const approved = await Promise.race([confirmPromise, earlyFailure]);
     confirmFinished = true;
     if (!approved) throw new Error("Login was cancelled.");
-    if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+    throwIfCancelled();
 
     try {
       await openFn(safeAuthUrl);
     } catch {
+      if (opts.signal?.aborted) throw new Error("Login was cancelled.");
       opts.say?.(`Open this address in your browser to log in:\n${safeAuthUrl.href}`);
     }
+    throwIfCancelled();
 
     const result = await callback.wait();
+    throwIfCancelled();
 
     const meta = provider.savedDiscoveryState?.authorizationServerMetadata;
     const expectedIssuer = meta?.issuer ?? provider.savedDiscoveryState?.authorizationServerUrl;
@@ -230,12 +242,14 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
       return secretFetch(url, init);
     };
 
+    throwIfCancelled();
     await auth(provider, {
       serverUrl,
       authorizationCode: result.code,
       ...(result.iss !== undefined ? { iss: result.iss } : {}),
       fetchFn: noRediscoveryFetch,
     }).catch((err) => {
+      if (opts.signal?.aborted) throw new Error("Login was cancelled.");
       throw toPlainLoginError(err, identity.server);
     });
   } finally {
