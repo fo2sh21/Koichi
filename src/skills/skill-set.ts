@@ -265,6 +265,14 @@ export class SkillSet {
     return out;
   }
 
+  own(): Set<string> {
+    const out = new Set<string>();
+    for (const skill of this.skills) {
+      if (skill.layer !== "project") out.add(skill.name);
+    }
+    return out;
+  }
+
   listable(touchedPaths: readonly string[] = []): Skill[] {
     this.checkWithdrawals(this.skills);
     const out: Skill[] = [];

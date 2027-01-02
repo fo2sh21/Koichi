@@ -19,11 +19,13 @@ export interface SkillListInput {
   windowTokens: number;
   opens?: SkillOpenCounts;
   pinned?: SkillPinned;
+  own?: ReadonlySet<string>;
 }
 
 interface Entry {
   skill: Skill;
   pinned: boolean;
+  own: boolean;
   opens: number;
   full: string;
   bare: string;
@@ -105,6 +107,7 @@ export function skillListText(input: SkillListInput): string {
 
   const opens = readOpens(input.opens);
   const pinned = readPinned(input.pinned);
+  const own = input.own;
   const entries: Entry[] = skills.map((skill) => {
     const name = displayName(skill);
     const description = displayDescription(skill);
@@ -113,6 +116,7 @@ export function skillListText(input: SkillListInput): string {
     return {
       skill,
       pinned: pinned.has(skill.name),
+      own: own?.has(skill.name) === true,
       opens: opens.get(skill.name) ?? 0,
       full,
       bare,
@@ -123,6 +127,7 @@ export function skillListText(input: SkillListInput): string {
 
   entries.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.own !== b.own) return a.own ? -1 : 1;
     if (a.opens !== b.opens) return b.opens - a.opens;
     return (
       compareText(a.skill.name, b.skill.name) ||
@@ -165,42 +170,100 @@ export function skillListText(input: SkillListInput): string {
   const n = entries.length;
   if (wrapperBytes + totalFull + n + 1 <= capBytes) return render();
 
-  const descOrder: number[] = [];
-  for (let i = n - 1; i >= 0; i--) if (entries[i]!.withDescription) descOrder.push(i);
-  const descDelta = new Array<number>(descOrder.length + 1).fill(0);
-  for (let k = 0; k < descOrder.length; k++) {
-    const idx = descOrder[k]!;
-    descDelta[k + 1] = descDelta[k]! + (fullBytes[idx]! - bareBytes[idx]!);
-  }
   const noMissingBytes = (lineBytes: number): number => wrapperBytes + lineBytes + n + 1;
-  let low = 1;
-  let high = descOrder.length;
-  let bestDesc = -1;
-  if (noMissingBytes(totalFull - descDelta[descOrder.length]!) <= capBytes) {
-    while (low <= high) {
-      const mid = (low + high) >> 1;
-      if (noMissingBytes(totalFull - descDelta[mid]!) <= capBytes) {
-        bestDesc = mid;
-        high = mid - 1;
-      } else {
-        low = mid + 1;
+  if (entries.some((e) => e.own && e.withDescription)) {
+    const dropIndices: number[] = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const entry = entries[i]!;
+      if (entry.withDescription && !entry.own) dropIndices.push(i);
+    }
+    const dropDelta = new Array<number>(dropIndices.length + 1).fill(0);
+    for (let k = 0; k < dropIndices.length; k++) {
+      const idx = dropIndices[k]!;
+      dropDelta[k + 1] = dropDelta[k]! + (fullBytes[idx]! - bareBytes[idx]!);
+    }
+    if (noMissingBytes(totalFull - dropDelta[dropIndices.length]!) <= capBytes) {
+      let low = 1;
+      let high = dropIndices.length;
+      let best = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (noMissingBytes(totalFull - dropDelta[mid]!) <= capBytes) {
+          best = mid;
+          high = mid - 1;
+        } else {
+          low = mid + 1;
+        }
+      }
+      if (best > 0) for (let k = 0; k < best; k++) entries[dropIndices[k]!]!.withDescription = false;
+      return render();
+    }
+    for (const idx of dropIndices) entries[idx]!.withDescription = false;
+    const lineBytes = entries.map((entry, i) => (entry.withDescription ? fullBytes[i]! : bareBytes[i]!));
+    let totalLine = 0;
+    for (const b of lineBytes) totalLine += b;
+    const nameOrder: number[] = [];
+    for (let i = n - 1; i >= 0; i--) nameOrder.push(i);
+    const lineDrop = new Array<number>(n + 1).fill(0);
+    for (let j = 0; j < n; j++) lineDrop[j + 1] = lineDrop[j]! + lineBytes[nameOrder[j]!]!;
+    const ownWithMissingBytes = (j: number): number =>
+      wrapperBytes + (totalLine - lineDrop[j]!) + byteLen(moreLine(j)) + (n - j + 2);
+    let low = 1;
+    let high = n;
+    let bestOwn = -1;
+    if (ownWithMissingBytes(n) <= capBytes) {
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (ownWithMissingBytes(mid) <= capBytes) {
+          bestOwn = mid;
+          high = mid - 1;
+        } else {
+          low = mid + 1;
+        }
       }
     }
-  }
-  if (bestDesc >= 0) {
-    for (let k = 0; k < bestDesc; k++) entries[descOrder[k]!]!.withDescription = false;
-    return render();
+    if (bestOwn >= 0) {
+      for (let j = 0; j < bestOwn; j++) entries[nameOrder[j]!]!.kept = false;
+      return render();
+    }
+    for (const entry of entries) entry.withDescription = false;
+  } else {
+    const descOrder: number[] = [];
+    for (let i = n - 1; i >= 0; i--) if (entries[i]!.withDescription) descOrder.push(i);
+    const descDelta = new Array<number>(descOrder.length + 1).fill(0);
+    for (let k = 0; k < descOrder.length; k++) {
+      const idx = descOrder[k]!;
+      descDelta[k + 1] = descDelta[k]! + (fullBytes[idx]! - bareBytes[idx]!);
+    }
+    let low = 1;
+    let high = descOrder.length;
+    let bestDesc = -1;
+    if (noMissingBytes(totalFull - descDelta[descOrder.length]!) <= capBytes) {
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (noMissingBytes(totalFull - descDelta[mid]!) <= capBytes) {
+          bestDesc = mid;
+          high = mid - 1;
+        } else {
+          low = mid + 1;
+        }
+      }
+    }
+    if (bestDesc >= 0) {
+      for (let k = 0; k < bestDesc; k++) entries[descOrder[k]!]!.withDescription = false;
+      return render();
+    }
+    for (const entry of entries) entry.withDescription = false;
   }
 
-  for (const entry of entries) entry.withDescription = false;
   const nameOrder: number[] = [];
   for (let i = n - 1; i >= 0; i--) nameOrder.push(i);
   const bareDrop = new Array<number>(n + 1).fill(0);
   for (let j = 0; j < n; j++) bareDrop[j + 1] = bareDrop[j]! + bareBytes[nameOrder[j]!]!;
   const withMissingBytes = (j: number): number =>
     wrapperBytes + (totalBare - bareDrop[j]!) + byteLen(moreLine(j)) + (n - j + 2);
-  low = 1;
-  high = n;
+  let low = 1;
+  let high = n;
   let bestName = -1;
   if (withMissingBytes(n) <= capBytes) {
     while (low <= high) {

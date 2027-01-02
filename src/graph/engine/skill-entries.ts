@@ -109,6 +109,7 @@ export function skillListEntries(
     windowTokens: skillWindowTokens(opts),
     opens: skillOpenCounts(rc.db, rc.runId),
     pinned: opts.skills.pins(),
+    own: opts.skills.own(),
   });
   if (list.trim() === "") return [];
   return makeSkillPair(seen, {}, list, extraUsed);

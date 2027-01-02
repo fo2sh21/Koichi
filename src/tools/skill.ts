@@ -51,6 +51,7 @@ export const skillTool: ToolDef = {
       windowTokens: SKILL_LIST_WINDOW_TOKENS,
       opens: ctx.skillOpens,
       pinned: skills.pins(),
+      own: skills.own(),
     });
     return list.length > 0 ? list : "No skills available.";
   },
