@@ -46,7 +46,7 @@ afterEach(() => {
     if (child.pid) killPids([child.pid]);
   }
   for (const env of active.splice(0)) {
-    killPids(readPids(env.paths.pidFile));
+    killPids([...readPids(env.paths.pidFile), ...readPids(env.paths.childPidFile)]);
     env.restore();
   }
 });
@@ -56,7 +56,7 @@ function allAtMostOnce(values: readonly string[]): boolean {
 }
 
 function casePids(env: KillEnv): number[] {
-  return readPids(env.paths.pidFile);
+  return [...readPids(env.paths.pidFile), ...readPids(env.paths.childPidFile)];
 }
 
 async function startHttpServer(env: KillEnv, label: string, port = 0): Promise<{ pid: number; port: number }> {
