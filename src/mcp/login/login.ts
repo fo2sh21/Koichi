@@ -10,25 +10,10 @@ import {
 import type { CheckedFetch, KeychainStore } from "../link.ts";
 import { openInBrowser } from "./browser.ts";
 import { formatCallbackError, generateLoginState, startCallbackServer } from "./callback.ts";
-import { deleteEntry, readEntry } from "./entries.ts";
-import {
-  issuerEntryName,
-  issuerKeyHash,
-  keyEntryName,
-  loginIdentityKey,
-  type LoginIdentity,
-  type LoginIssuerRecord,
-  type LoginKeyRecord,
-} from "./identity.ts";
+import { loginIdentityKey, type LoginIdentity } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
-import { formatSdkLoginError, markLoggedOut } from "./provider-shared.ts";
-import { readListedLoginKeys, writeListedLoginKeys } from "./server-index.ts";
-import {
-  createInteractiveProvider,
-  readCurrentLogin,
-  withLoginLock,
-  wrapSecretFetch,
-} from "./provider.ts";
+import { formatSdkLoginError } from "./provider-shared.ts";
+import { createInteractiveProvider, readCurrentLogin, wrapSecretFetch } from "./provider.ts";
 import {
   assertLoginOriginAllowed,
   assertSafeLoginUrl,
@@ -37,10 +22,10 @@ import {
   isLoopbackHostname,
   registerSecretFields,
   scrubErrorMessage,
-  storedLoginOrigins,
 } from "./urls.ts";
 
-const REVOKE_TIMEOUT_MS = 5_000;
+export { logoutOfServer } from "./logout.ts";
+export type { LogoutOfServerOptions } from "./logout.ts";
 
 export type LoginState = "none" | "in" | "expired";
 
@@ -56,13 +41,6 @@ export interface LoginToServerOptions {
   signal?: AbortSignal;
   now?: () => number;
   callbackTimeoutMs?: number;
-}
-
-export interface LogoutOfServerOptions {
-  identity: LoginIdentity;
-  fetch: CheckedFetch;
-  keychain: KeychainStore | null;
-  stateDir: string;
 }
 
 export interface LoginStateOptions {
@@ -256,172 +234,6 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
   } finally {
     await callback.close().catch(() => {});
   }
-}
-
-async function revokeBestEffort(
-  fetchFn: CheckedFetch,
-  record: LoginIssuerRecord,
-  allowLoopback: boolean,
-  attempted: Set<string>,
-): Promise<void> {
-  if (!record.revocationEndpoint) return;
-  let endpoint: URL;
-  try {
-    assertSafeLoginUrl(record.issuer, "The login server address", allowLoopback);
-    endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint", allowLoopback);
-  } catch {
-    return;
-  }
-  if (!storedLoginOrigins(record.issuer, record.origins).has(endpoint.origin)) return;
-  const clientId = record.client?.client_id;
-  const targets: Array<{ token: string; hint: string }> = [];
-  if (record.tokens?.refresh_token && !attempted.has(record.tokens.refresh_token)) {
-    targets.push({ token: record.tokens.refresh_token, hint: "refresh_token" });
-  }
-  if (record.tokens?.access_token && !attempted.has(record.tokens.access_token)) {
-    targets.push({ token: record.tokens.access_token, hint: "access_token" });
-  }
-  if (targets.length === 0) return;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
-  timer.unref?.();
-  try {
-    for (const target of targets) {
-      attempted.add(target.token);
-      const body = new URLSearchParams({ token: target.token, token_type_hint: target.hint });
-      if (clientId) body.set("client_id", clientId);
-      const response = await fetchFn(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body,
-        signal: controller.signal,
-      }).catch(() => undefined);
-      if (response?.body) await response.body.cancel().catch(() => {});
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function loopbackAllowedFor(record: LoginIssuerRecord, fallback: boolean): boolean {
-  try {
-    return isLoopbackHostname(new URL(record.issuer).hostname);
-  } catch {
-    return fallback;
-  }
-}
-
-function toError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
-}
-
-export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<number> {
-  const keychain = requireKeychain(opts.keychain);
-  const currentKeyHash = loginIdentityKey(opts.identity);
-  const fallbackLoopback = (() => {
-    try {
-      return isLoopbackHostname(new URL(opts.identity.address).hostname);
-    } catch {
-      return false;
-    }
-  })();
-  const listed = await readListedLoginKeys(keychain, opts.identity);
-  const keyHashes = new Set<string>(listed);
-  keyHashes.add(currentKeyHash);
-
-  const revokedTokens = new Set<string>();
-  const snapshots = new Map<string, LoginIssuerRecord>();
-  for (const keyHash of keyHashes) {
-    const snapshot = await readCurrentLogin(keychain, keyHash);
-    if (!snapshot) continue;
-    snapshots.set(keyHash, snapshot.issuerRecord);
-    await revokeBestEffort(
-      opts.fetch,
-      snapshot.issuerRecord,
-      loopbackAllowedFor(snapshot.issuerRecord, fallbackLoopback),
-      revokedTokens,
-    );
-  }
-
-  const errors: Error[] = [];
-  const removedKeys = new Set<string>();
-  let removed = 0;
-  for (const keyHash of keyHashes) {
-    const keyErrors: Error[] = [];
-    let hadLogin = false;
-    try {
-      await withLoginLock(opts.stateDir, keyHash, async () => {
-        try {
-          const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-          const issuerHashes = new Set<string>();
-          if (keyRecord?.v === 1) {
-            hadLogin = true;
-            for (const hash of keyRecord.issuers) {
-              if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
-            }
-            if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
-          }
-          const snapshot = snapshots.get(keyHash);
-          if (snapshot) {
-            hadLogin = true;
-            issuerHashes.add(issuerKeyHash(snapshot.issuer));
-          }
-          const current = await readCurrentLogin(keychain, keyHash);
-          if (current) {
-            hadLogin = true;
-            issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
-            await revokeBestEffort(
-              opts.fetch,
-              current.issuerRecord,
-              loopbackAllowedFor(current.issuerRecord, fallbackLoopback),
-              revokedTokens,
-            );
-          }
-          let issuersGone = true;
-          for (const hash of issuerHashes) {
-            try {
-              await deleteEntry(keychain, issuerEntryName(keyHash, hash));
-            } catch (err) {
-              issuersGone = false;
-              keyErrors.push(toError(err));
-            }
-          }
-          if (issuersGone) {
-            try {
-              await deleteEntry(keychain, keyEntryName(keyHash));
-            } catch (err) {
-              keyErrors.push(toError(err));
-            }
-          }
-        } finally {
-          markLoggedOut(keyHash);
-        }
-      });
-    } catch (err) {
-      keyErrors.push(toError(err));
-    }
-    if (keyErrors.length === 0) {
-      removedKeys.add(keyHash);
-      if (hadLogin) removed += 1;
-    } else {
-      errors.push(...keyErrors);
-    }
-  }
-
-  if (listed.length > 0) {
-    const remaining = listed.filter((key) => !removedKeys.has(key));
-    if (remaining.length !== listed.length) {
-      try {
-        await writeListedLoginKeys(keychain, opts.identity, remaining);
-      } catch (err) {
-        errors.push(toError(err));
-      }
-    }
-  }
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) throw new Error("Could not remove every saved login for this server.");
-  return removed;
 }
 
 export async function loginState(opts: LoginStateOptions): Promise<LoginState> {
