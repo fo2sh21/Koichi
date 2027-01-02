@@ -75,15 +75,16 @@ function isHarnessCliScript(token: string, cwdAbs?: string): boolean {
   if (token.length === 0 || token.startsWith("-")) return false;
   const cleaned = stripSegmentTrailing(token);
   if (isCliScriptEnding(cleaned)) return true;
-  if (cwdAbs !== undefined) {
-    const joined = isAbsolute(cleaned)
-      ? cleaned
+  const joined = isAbsolute(cleaned)
+    ? cleaned
+    : cwdAbs === undefined
+      ? undefined
       : isAbsolute(cwdAbs)
         ? resolve(cwdAbs, cleaned)
         : posix.join(cwdAbs.replace(/\\/g, "/"), cleaned);
-    if (isCliScriptEnding(joined)) return true;
-    if (isAbsolute(joined) && isCliScriptEnding(canonicalDir(joined))) return true;
-  }
+  if (joined === undefined) return false;
+  if (isCliScriptEnding(joined)) return true;
+  if (isAbsolute(joined) && isCliScriptEnding(canonicalDir(joined))) return true;
   return false;
 }
 
