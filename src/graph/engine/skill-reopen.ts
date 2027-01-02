@@ -57,6 +57,7 @@ export function reopenedSkillEntries(
     const res = opts.skills.open(ev.name, ev.args, "compaction", {
       maxTokens,
       originalWho: ev.originalWho,
+      originalHash: ev.hash,
     });
     if (!res.ok) continue;
     const cost = estimateTokens(res.text);

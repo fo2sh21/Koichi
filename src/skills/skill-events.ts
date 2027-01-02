@@ -29,14 +29,16 @@ export function readSkillOpenedEvents(db: Database, runId: string): SkillOpenedE
     if (typeof r["hash"] !== "string" || r["hash"].length === 0) continue;
     if (typeof r["who"] !== "string" || !VALID_WHO.has(r["who"])) continue;
     const name = r["name"];
+    const hash = r["hash"];
     const who = r["who"] as SkillOpenWho;
-    if (who !== "compaction") lastDirectWho.set(name, who);
+    const key = `${name}\0${hash}`;
+    if (who !== "compaction") lastDirectWho.set(key, who);
     const args = typeof r["args"] === "string" && r["args"].length > 0 ? r["args"] : undefined;
     out.push({
       name,
-      hash: r["hash"],
+      hash,
       who,
-      originalWho: lastDirectWho.get(name) ?? who,
+      originalWho: lastDirectWho.get(key) ?? who,
       ...(args !== undefined ? { args } : {}),
     });
   }

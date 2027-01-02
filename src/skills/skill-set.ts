@@ -328,7 +328,7 @@ export class SkillSet {
     name: string,
     args?: string,
     who: SkillOpenWho = "model",
-    opts?: { maxTokens?: number; originalWho?: SkillOpenWho },
+    opts?: { maxTokens?: number; originalWho?: SkillOpenWho; originalHash?: string },
   ): SkillOpenResult {
     let skill = this.byName.get(name);
     if (!skill) return { ok: false, reason: `unknown skill "${name}"` };
@@ -360,17 +360,20 @@ export class SkillSet {
         return refuseStatus();
       }
     }
-    const manualAllowed = who === "user" || (who === "compaction" && opts?.originalWho === "user") || lifted;
-    if (status.manual && !manualAllowed) {
-      return { ok: false, reason: `skill "${name}" can only be called by the user` };
-    }
-
     const freshRead = fresh();
     if ("warning" in freshRead) {
       return { ok: false, reason: `skill "${name}" could not be read: ${freshRead.warning.message}`, warning: freshRead.warning };
     }
 
     const active = freshRead.skill;
+    const openedHash = opts?.originalHash ?? skill.hash;
+    const manualAllowed =
+      who === "user" ||
+      lifted ||
+      (who === "compaction" && opts?.originalWho === "user" && openedHash === active.hash);
+    if ((active.manualOnly || status.setting.use === "manual") && !manualAllowed) {
+      return { ok: false, reason: `skill "${name}" can only be called by the user` };
+    }
     let noticeWarning: SkillWarning | undefined;
     if (active.hash !== skill.hash) {
       const idx = this.skills.indexOf(skill);
