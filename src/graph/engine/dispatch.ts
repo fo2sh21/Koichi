@@ -284,7 +284,7 @@ export async function dispatchSingleTool(
   }
   if (!verdict.outsideItem) {
     verdict = await reviewCall(rc, verdict, {
-      nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
+      nodeId, tool: toolName, args: frozenArgs, calledDef, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
     });
   }
   if (verdict.verdict === "ask" && !verdict.outsideItem && calledDef?.mcp) {

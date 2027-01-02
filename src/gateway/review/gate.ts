@@ -96,12 +96,15 @@ export async function runReviewer(input: {
   refusal?: RefusalMode;
   graphId?: string;
   evidence?: ReviewEvidence;
+  /** The called tool is a server tool, even when its evidence was not gathered. */
+  mcpCall?: boolean;
   /** Models to ask in turn until one answers. */
   attempts?: readonly string[];
   signal?: AbortSignal;
 }): Promise<Verdict> {
   const { db, runId, sessionId, verdict, tool, args, todo, proposalEventId, evidence } = input;
   if (!reviewerMayAnswer(verdict)) return verdict;
+  const mcpCall = input.mcpCall === true || evidence?.mcp === true;
   const person = personMessages(db, runId, input.graphId);
   const personKey = latestPersonTextId(person) ?? "none";
   const targetKey = reviewTargetKey({ tool, args, abs: verdict.abs, projectRoot: input.projectRoot });
@@ -152,7 +155,7 @@ export async function runReviewer(input: {
   };
 
   const cached = findCachedReview(db, sessionId, callHash);
-  if (cached && !(evidence?.mcp && cached.verdict === "allow")) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
+  if (cached && !(mcpCall && cached.verdict === "allow")) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
 
   if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
 
@@ -168,7 +171,7 @@ export async function runReviewer(input: {
       timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
       ...(input.headers ? { headers: input.headers } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
-      ...(evidence?.mcp ? { mcp: true } : {}),
+      ...(mcpCall ? { mcp: true } : {}),
     });
     used.tokensIn += reply.tokensIn;
     used.tokensOut += reply.tokensOut;
