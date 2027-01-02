@@ -1,7 +1,7 @@
-import { TOO_LARGE_CHECK_REASON } from "./check.ts";
+import { ACCEPTED_TOO_LARGE_REASON, TOO_LARGE_CHECK_REASON } from "./check.ts";
 import { mcpCallMayAsk } from "./call-context.ts";
 import type { McpConnections } from "./connections.ts";
-import { isAcceptedByPerson } from "./definitions.ts";
+import { isAcceptedByPerson, REASON_NO_ACCEPTED, REASON_UNREADABLE } from "./definitions.ts";
 import { findNeedsLogin } from "./http-helpers.ts";
 import { searchTools } from "./search.ts";
 import {
@@ -19,6 +19,7 @@ import type {
   McpDefinitionStore,
   McpRemembered,
   McpServerEntry,
+  McpToolState,
 } from "./types.ts";
 
 export const MAX_GUIDE_DISPLAY_CHARS = 4_000;
@@ -80,6 +81,14 @@ function attemptKey(callCtx: McpCallContext, server: string, itemHash: string, t
   return `${callCtx.sessionId}\u0000${server}\u0000${itemHash}\u0000${tool}\u0000${defHash}`;
 }
 
+function heldForPerson(tool: McpToolState): boolean {
+  return (
+    tool.reason === REASON_UNREADABLE ||
+    tool.reason === REASON_NO_ACCEPTED ||
+    tool.reason === ACCEPTED_TOO_LARGE_REASON
+  );
+}
+
 export function hasResourceCollision(remembered: McpRemembered): boolean {
   return remembered.resources.length > 0 && remembered.tools.some((t) => t.definition.name === RESOURCE_TOOL_NAME);
 }
@@ -117,7 +126,7 @@ export async function applyMcpCheck(
   let changed = false;
   if (callCtx.acceptClean) {
     for (const tool of remembered.tools) {
-      if (tool.status === "unchecked" && tool.textChecked) {
+      if (tool.status === "unchecked" && tool.textChecked && !heldForPerson(tool)) {
         changed = store.setStatus(server, itemHash, tool.definition.name, tool.defHash, "on") || changed;
       }
     }
@@ -133,13 +142,20 @@ export async function applyMcpCheck(
     return (attempts.get(key) ?? 0) < MAX_UNANSWERED_CHECK_ATTEMPTS;
   });
   if (toCheck.length === 0) return current;
+  const checkingNames = new Set(toCheck.map((t) => t.definition.name));
+  const accepted = current.tools
+    .filter((t) => t.status === "on" && !checkingNames.has(t.definition.name))
+    .map((t) => t.definition);
   for (const tool of toCheck) {
     const key = attemptKey(callCtx, server, itemHash, tool.definition.name, tool.defHash);
     attempts.set(key, (attempts.get(key) ?? 0) + 1);
   }
   let verdicts: ReadonlyMap<string, { verdict: string; why: string }>;
   try {
-    verdicts = await callCtx.check({ server, tools: toCheck }, callCtx.signal);
+    verdicts = await callCtx.check(
+      { server, tools: toCheck, ...(accepted.length > 0 ? { accepted } : {}) },
+      callCtx.signal,
+    );
   } catch {
     for (const tool of toCheck) addCheckWarning(conn, server, tool.definition.name);
     return current;
@@ -154,7 +170,12 @@ export async function applyMcpCheck(
     }
     if (result.verdict === "unanswered") {
       addCheckWarning(conn, server, name);
-      if (result.why === TOO_LARGE_CHECK_REASON && tool.reason !== result.why) {
+      if (result.why === TOO_LARGE_CHECK_REASON) {
+        if (tool.reason !== result.why) {
+          updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", result.why) || updated;
+        }
+      } else if (result.why === ACCEPTED_TOO_LARGE_REASON) {
+        updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;
         updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", result.why) || updated;
       }
       continue;
@@ -168,7 +189,17 @@ export async function applyMcpCheck(
     } else if (result.verdict === "clean") {
       updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;
       if (callCtx.acceptClean) {
-        updated = store.setStatus(server, itemHash, name, tool.defHash, "on") || updated;
+        const held =
+          tool.reason === REASON_UNREADABLE
+            ? REASON_UNREADABLE
+            : tool.previous === undefined && accepted.length === 0
+              ? REASON_NO_ACCEPTED
+              : undefined;
+        if (held !== undefined) {
+          updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", held) || updated;
+        } else {
+          updated = store.setStatus(server, itemHash, name, tool.defHash, "on") || updated;
+        }
       }
     } else {
       updated = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || updated;

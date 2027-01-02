@@ -124,6 +124,7 @@ export type McpCheckVerdict = "clean" | "suspicious" | "new_powers" | "unanswere
 export interface McpCheckRequest {
   server: string;
   tools: McpToolState[];
+  accepted?: McpToolDefinition[];
 }
 
 export type McpCheckFn = (req: McpCheckRequest, signal?: AbortSignal) => Promise<ReadonlyMap<string, { verdict: McpCheckVerdict; why: string }>>;

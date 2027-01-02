@@ -29,6 +29,7 @@ export const REASON_CHANGED_TOOL = "changed since it was last checked";
 export const REASON_TURNED_OFF = "turned off";
 export const REASON_NOT_CHECKED = "not checked yet";
 export const REASON_UNREADABLE = "earlier record could not be read";
+export const REASON_NO_ACCEPTED = "no accepted tool to compare with";
 
 /** True once a person accepted this exact definition, whatever its text check said. */
 export function isAcceptedByPerson(state: McpToolState): boolean {
