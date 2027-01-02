@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
-import { containedIn, rootRealOf } from "../tools/paths.ts";
+import { containedIn, norm, rootRealOf } from "../tools/paths.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { ConnectionContext } from "./connection.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
@@ -28,6 +28,12 @@ export function isInsideProjects(path: string, projects: readonly string[]): boo
     const base = canonicalProjectRoot(root) ?? resolve(root);
     return containedIn(base, target);
   });
+}
+
+export function sameProjectRoot(a: string, b: string): boolean {
+  const left = canonicalProjectRoot(a) ?? resolve(a);
+  const right = canonicalProjectRoot(b) ?? resolve(b);
+  return norm(left) === norm(right);
 }
 
 export function ensureRunProjectsTable(db: Database): void {
@@ -95,7 +101,7 @@ export function assertProjectAccess(method: string, params: unknown, ctx: Connec
     return;
   }
   if (
-    (method === "runs.start" || method === "outside.list" || method === "outside.approve" || method === "models.list") &&
+    (method === "runs.start" || method === "outside.list" || method === "outside.approve" || method === "models.list" || method === "sessions.list") &&
     typeof rec["projectRoot"] === "string"
   ) {
     if (!isInsideProjects(rec["projectRoot"], projects)) {

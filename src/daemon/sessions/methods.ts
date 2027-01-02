@@ -6,7 +6,7 @@ import { actingProgram } from "../../core/person.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
-import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
+import { isInsideProjects, canonicalProjectDir, sameProjectRoot } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { hasActiveSettleJanitor, stopSessionHookWork, stopSessionSettleJanitor, waitProjectSettleJanitors, waitSessionSettling } from "./hook-turns.ts";
@@ -140,20 +140,28 @@ export async function handleSessionMethod(
     return { session: toSession(requireSession(deps, p.sessionId)) };
   }
   if (method === "sessions.list") {
-    const p = params as { archived?: boolean; query?: string; limit?: number; before?: string };
+    const p = params as { archived?: boolean; query?: string; projectRoot?: string; limit?: number; before?: string };
     if (p.query !== undefined) {
       throw jsonRpcError(ERROR_CODES.invalid_params, "search is M3.3b");
     }
+    const projects = ctx.client?.projects;
+    const limited = projects !== undefined && projects.length > 0;
+    const match =
+      p.projectRoot === undefined && !limited
+        ? undefined
+        : (raw: string): boolean => {
+            const root = unscrubHomeDir(raw);
+            if (p.projectRoot !== undefined && !sameProjectRoot(root, p.projectRoot)) return false;
+            return !limited || isInsideProjects(root, projects);
+          };
     const listed = opts.sessions.list({
       ...(p.archived !== undefined ? { archived: p.archived } : {}),
       ...(p.limit !== undefined ? { limit: p.limit } : {}),
       ...(p.before !== undefined ? { before: p.before } : {}),
+      ...(match !== undefined ? { match } : {}),
     });
-    const projects = ctx.client?.projects;
-    const rows =
-      !projects || projects.length === 0 ? listed.rows : listed.rows.filter((r) => isInsideProjects(r.projectRoot, projects));
     return {
-      sessions: rows.map(toSession),
+      sessions: listed.rows.map(toSession),
       ...(listed.next !== null ? { next: listed.next } : {}),
     };
   }

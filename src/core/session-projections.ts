@@ -178,11 +178,59 @@ export interface SessionListFilter {
   limit?: number;
   /** Opaque cursor: the last_activity of the last row on the previous page. */
   before?: string;
+  /** Keeps only rows whose project root matches; applied before the page limit. */
+  match?: (projectRoot: string) => boolean;
+}
+
+const MATCH_CURSOR_PREFIX = "m1.";
+
+function encodeMatchCursor(seen: readonly string[]): string {
+  return MATCH_CURSOR_PREFIX + Buffer.from(JSON.stringify(seen), "utf8").toString("base64url");
+}
+
+function decodeMatchCursor(cursor: string): string[] | null {
+  if (!cursor.startsWith(MATCH_CURSOR_PREFIX)) return null;
+  try {
+    const value = JSON.parse(Buffer.from(cursor.slice(MATCH_CURSOR_PREFIX.length), "base64url").toString("utf8")) as unknown;
+    if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function listMatchedSessions(db: Database, filter: SessionListFilter, limit: number, match: (projectRoot: string) => boolean): { rows: SessionRow[]; next: string | null } {
+  const archived = filter.archived;
+  let seen = new Set<string>();
+  let before: number | null = null;
+  if (filter.before !== undefined) {
+    const decoded = decodeMatchCursor(filter.before);
+    if (decoded !== null) {
+      seen = new Set(decoded);
+    } else if (/^[0-9]+$/.test(filter.before)) {
+      before = Number(filter.before);
+    } else {
+      throw new Error(`invalid before cursor: ${filter.before}`);
+    }
+  }
+  const params = archived === undefined ? [] : [archived ? 1 : 0];
+  const rows = db
+    .query(
+      `SELECT ${SESSION_COLS}
+       FROM proj_sessions WHERE deleted = 0${archived === undefined ? "" : " AND archived = ?"}
+       ORDER BY last_activity DESC`,
+    )
+    .all(...params) as SessionRow[];
+  const matching = rows.filter((row) => (before === null || row.last_activity < before) && !seen.has(row.session_id) && match(row.project_root));
+  const page = matching.slice(0, limit);
+  const next = matching.length > limit ? encodeMatchCursor([...seen, ...page.map((row) => row.session_id)]) : null;
+  return { rows: page, next };
 }
 
 /** Live sessions, newest activity first. Cost is computed on read, not stored. */
 export function listProjectedSessions(db: Database, filter: SessionListFilter): { rows: SessionRow[]; next: string | null } {
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 1000);
+  if (filter.match !== undefined) return listMatchedSessions(db, filter, limit, filter.match);
   let before = Number.MAX_SAFE_INTEGER;
   if (filter.before !== undefined) {
     if (!/^[0-9]+$/.test(filter.before)) throw new Error(`invalid before cursor: ${filter.before}`);

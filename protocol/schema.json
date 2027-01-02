@@ -4655,6 +4655,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "projectRoot": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
           "query": {
             "maxLength": 1024,
             "type": "string"

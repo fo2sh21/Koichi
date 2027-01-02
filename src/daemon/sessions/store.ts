@@ -120,6 +120,7 @@ export interface SessionListQuery {
   archived?: boolean;
   limit?: number;
   before?: string;
+  match?: (projectRoot: string) => boolean;
 }
 
 function deriveTitle(text: string): string | null {
@@ -270,6 +271,7 @@ export class SessionStore implements SessionResolver {
         ...(query.archived !== undefined ? { archived: query.archived } : {}),
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
         ...(query.before !== undefined ? { before: query.before } : {}),
+        ...(query.match !== undefined ? { match: query.match } : {}),
       });
     } catch {
       throw jsonRpcError(ERROR_CODES.invalid_params, `invalid before cursor: ${query.before}`);

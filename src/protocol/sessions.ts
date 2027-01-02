@@ -64,6 +64,7 @@ export const SessionsForkResult = z.strictObject({
 export const SessionsListParams = z.strictObject({
   archived: z.boolean().optional(),
   query: z.string().max(1024).optional(),
+  projectRoot: z.string().min(1).max(4096).optional(),
   limit: z.number().int().min(1).max(1000).optional(),
   before: z.string().min(1).optional(),
 });
