@@ -11,7 +11,6 @@ import {
 import { McpNeedsLogin, type CheckedFetch, type KeychainStore, type McpLogin } from "../link.ts";
 import { loginIdentityKey, type LoginIdentity, type LoginIssuerRecord } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
-import { listLoginKey } from "./server-index.ts";
 import {
   clearCurrentIssuer,
   discoverCheckedServerInfo,
@@ -242,7 +241,6 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
 
     // Persist rotated refresh value before the new access value is ever returned.
     await saveIssuerRecord(store, keyHash, nextRecord);
-    await listLoginKey(store, opts.identity, keyHash);
     cached = nextRecord;
     lastReadAt = now();
     seenLogoutEpoch = getLogoutEpoch(keyHash);

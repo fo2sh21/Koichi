@@ -372,4 +372,29 @@ describe("fix: logout removes every saved login of that server", () => {
     expect(removed).toBe(2);
     expect(env.keychain.data.size).toBe(0);
   });
+
+  test("a list that can't be written keeps an earlier login usable and stops a new one before it is saved", async () => {
+    const env = await startEnv();
+    const address = `${env.mcpBase}/mcp`;
+    const identity = identityFor(env, address);
+    await loginAt(env, address);
+    const noList = new MemoryKeychain();
+    for (const [name, value] of env.keychain.data) if (!name.startsWith("mcp:s:")) noList.data.set(name, value);
+    const failing: KeychainStore = {
+      get: (name) => noList.get(name),
+      set: async (name, value) => {
+        if (name.startsWith("mcp:s:")) throw new Error("write refused");
+        return noList.set(name, value);
+      },
+      delete: (name) => noList.delete(name),
+    };
+    expect(await loginState({ identity, keychain: failing })).toBe("in");
+
+    const other = `${env.mcpBase}/mcp?v=2`;
+    writeConfig(env, other);
+    approve(env);
+    const res = await runCmd(env, ["login", "api"], env.projectRoot, failing);
+    expect(res.exitCode).not.toBe(0);
+    expect(await loginState({ identity: identityFor(env, other), keychain: noList })).toBe("none");
+  });
 });

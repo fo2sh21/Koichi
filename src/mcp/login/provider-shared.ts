@@ -268,7 +268,11 @@ export async function readCurrentLogin(
     return undefined;
   }
   registerRecordSecrets(issuerRecord);
-  if (identity) await listLoginKey(keychain, identity, keyHash);
+  if (identity) {
+    try {
+      await listLoginKey(keychain, identity, keyHash);
+    } catch {}
+  }
   return { keyRecord, issuerRecord };
 }
 
@@ -355,7 +359,11 @@ export async function clearCurrentIssuer(
   const issuers = prev.issuers.filter((x) => x !== hash);
   if (issuers.length === 0) {
     await deleteEntry(keychain, keyEntryName(keyHash));
-    if (identity) await unlistLoginKey(keychain, identity, keyHash);
+    if (identity) {
+      try {
+        await unlistLoginKey(keychain, identity, keyHash);
+      } catch {}
+    }
   } else {
     const next: LoginKeyRecord = {
       v: 1,

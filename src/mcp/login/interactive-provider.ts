@@ -151,8 +151,9 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       };
       await withLoginLock(opts.stateDir, keyHash, async () => {
         if (opts.signal?.aborted) throw new Error("Login was cancelled.");
-        await saveIssuerRecord(opts.keychain, keyHash, record);
+        // Listed first: a login that is saved but not listed would be missed by logout.
         await listLoginKey(opts.keychain, opts.identity, keyHash);
+        await saveIssuerRecord(opts.keychain, keyHash, record);
       });
     },
     redirectToAuthorization(authorizationUrl: URL) {
