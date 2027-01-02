@@ -78,30 +78,33 @@ export async function runJanitors(
   launcher: OutsideLauncher,
   event: JanitorEvent,
   opts: JanitorOptions,
+  results: JanitorResult[] = [],
 ): Promise<JanitorResult[]> {
   throwIfAborted(opts.signal);
   let uses: readonly HookUse[];
   try {
     uses = set.look("janitor", { moment: event.event });
   } catch {
-    return [];
+    return results;
   }
   throwIfAborted(opts.signal);
   const approved = uses.filter((use): use is ApprovedJanitor => use.state === "approved");
-  if (approved.length === 0) return [];
+  if (approved.length === 0) return results;
   let payload: string;
   try {
     payload = payloadFor(event);
   } catch (e) {
     const message = cleanReason(e instanceof Error ? e.message : String(e));
-    return approved.map((use) => ({
-      name: use.hook.item.name,
-      hash: use.hash,
-      ok: false,
-      detail: `The janitor hooks could not run: ${message}`,
-    }));
+    results.push(
+      ...approved.map((use) => ({
+        name: use.hook.item.name,
+        hash: use.hash,
+        ok: false,
+        detail: `The janitor hooks could not run: ${message}`,
+      })),
+    );
+    return results;
   }
-  const results: JanitorResult[] = [];
   for (const use of approved) {
     throwIfAborted(opts.signal);
     const name = use.hook.item.name;
@@ -113,7 +116,15 @@ export async function runJanitors(
         ...(opts.signal ? { signal: opts.signal } : {}),
         input: payload,
       });
-      if (opts.signal?.aborted) throw abortError(opts.signal);
+      if (opts.signal?.aborted) {
+        results.push({
+          name,
+          hash: result.hash,
+          ok: false,
+          detail: failureDetail(name, abortError(opts.signal)).detail,
+        });
+        throw abortError(opts.signal);
+      }
       if (result.hash !== use.hash) {
         results.push({
           name,
@@ -125,7 +136,18 @@ export async function runJanitors(
       }
       results.push({ name, hash: use.hash, ok: true });
     } catch (e) {
-      if (opts.signal?.aborted) throw abortError(opts.signal);
+      if (opts.signal?.aborted) {
+        const failure = failureDetail(name, e);
+        const outputFile = failure.output.length > 0 ? saveHookOutput(opts.stateDir, "janitor", name, failure.output) : null;
+        results.push({
+          name,
+          hash: use.hash,
+          ok: false,
+          detail: failure.detail,
+          ...(outputFile ? { outputFile } : {}),
+        });
+        throw abortError(opts.signal);
+      }
       const failure = failureDetail(name, e);
       const outputFile = failure.output.length > 0 ? saveHookOutput(opts.stateDir, "janitor", name, failure.output) : null;
       results.push({

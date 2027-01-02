@@ -137,10 +137,10 @@ export async function runEditJanitors(
   });
   if (!pre) return null;
 
-  let results: JanitorResult[] = [];
+  const results: JanitorResult[] = [];
   let interrupted = false;
   try {
-    results = await runJanitors(
+    await runJanitors(
       hooks.set,
       hooks.launcher,
       {
@@ -150,6 +150,7 @@ export async function runEditJanitors(
         files,
       },
       { stateDir, ...(opts.signal ? { signal: opts.signal } : {}) },
+      results,
     );
   } catch (e) {
     if (opts.signal?.aborted) {

@@ -290,13 +290,14 @@ export function settleAndNotifyTurnDone(
           onWarn,
         });
         if (!pre) return;
-        let results: JanitorResult[] = [];
+        const results: JanitorResult[] = [];
         try {
-          results = await runJanitors(
+          await runJanitors(
             hooks.set,
             hooks.launcher,
             { event: "settled", session: session.sessionId, project: session.projectRoot, files: [] },
             { stateDir: deps.stateDir, signal: controller.signal },
+            results,
           );
         } catch (e) {
           if (!controller.signal.aborted) {
