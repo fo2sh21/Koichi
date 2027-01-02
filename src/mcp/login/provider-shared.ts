@@ -14,10 +14,12 @@ import {
   issuerEntryName,
   issuerKeyHash,
   keyEntryName,
+  type LoginIdentity,
   type LoginIssuerRecord,
   type LoginKeyRecord,
 } from "./identity.ts";
 import { withAsyncStateLock } from "./lock.ts";
+import { listLoginKey, unlistLoginKey } from "./server-index.ts";
 import {
   assertResourceMatchesServer,
   assertSafeLoginUrl,
@@ -252,6 +254,7 @@ export async function discoverCheckedServerInfo(
 export async function readCurrentLogin(
   keychain: KeychainStore,
   keyHash: string,
+  identity?: LoginIdentity,
 ): Promise<{ keyRecord: LoginKeyRecord; issuerRecord: LoginIssuerRecord } | undefined> {
   const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
   if (!keyRecord || keyRecord.v !== 1 || typeof keyRecord.lastIssuer !== "string" || keyRecord.lastIssuer.length === 0) {
@@ -265,6 +268,7 @@ export async function readCurrentLogin(
     return undefined;
   }
   registerRecordSecrets(issuerRecord);
+  if (identity) await listLoginKey(keychain, identity, keyHash);
   return { keyRecord, issuerRecord };
 }
 
@@ -338,7 +342,12 @@ export async function saveIssuerRecord(
   }
 }
 
-export async function clearCurrentIssuer(keychain: KeychainStore, keyHash: string, issuer: string): Promise<void> {
+export async function clearCurrentIssuer(
+  keychain: KeychainStore,
+  keyHash: string,
+  issuer: string,
+  identity?: LoginIdentity,
+): Promise<void> {
   const hash = issuerKeyHash(issuer);
   await deleteEntry(keychain, issuerEntryName(keyHash, hash));
   const prev = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
@@ -346,6 +355,7 @@ export async function clearCurrentIssuer(keychain: KeychainStore, keyHash: strin
   const issuers = prev.issuers.filter((x) => x !== hash);
   if (issuers.length === 0) {
     await deleteEntry(keychain, keyEntryName(keyHash));
+    if (identity) await unlistLoginKey(keychain, identity, keyHash);
   } else {
     const next: LoginKeyRecord = {
       v: 1,

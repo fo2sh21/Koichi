@@ -17,6 +17,11 @@ export interface LoginKeyRecord {
   readonly issuers: readonly string[];
 }
 
+export interface LoginServerRecord {
+  readonly v: 1;
+  readonly keys: readonly string[];
+}
+
 export interface LoginIssuerRecord {
   readonly v: 1;
   readonly issuer: string;
@@ -57,6 +62,14 @@ export function loginIdentityKey(identity: LoginIdentity): string {
 
 export function issuerKeyHash(issuer: string): string {
   return sha256Hex(issuer);
+}
+
+export function loginServerKeyHash(identity: LoginIdentity): string {
+  return sha256Hex(JSON.stringify([identity.server, loginWhere(identity)]));
+}
+
+export function serverEntryName(serverKeyHash: string): string {
+  return `mcp:s:${serverKeyHash}`;
 }
 
 export function keyEntryName(keyHash: string): string {

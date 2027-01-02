@@ -195,13 +195,14 @@ export async function mcpLogoutCommand(
   const fetchFor = opts.fetchFor ?? mcpFetchFor;
   try {
     const identity = mcpLoginIdentity(target!.entry);
-    const before = await loginState({ identity, keychain, ...(opts.now ? { now: opts.now } : {}) });
-    await logoutOfServer({ identity, fetch: fetchFor(item), keychain, stateDir: opts.stateDir });
+    const removed = await logoutOfServer({ identity, fetch: fetchFor(item), keychain, stateDir: opts.stateDir });
     const cleanName = cleanMcpLine(item.name);
     io.stdout(
-      before === "none"
+      removed === 0
         ? `MCP server "${cleanName}" had no login\n`
-        : `MCP server "${cleanName}" had a login; it was removed\n`,
+        : removed === 1
+          ? `MCP server "${cleanName}" had a login; it was removed\n`
+          : `MCP server "${cleanName}" had ${removed} logins; they were removed\n`,
     );
     return EXIT_CODES.SUCCESS;
   } catch (err) {

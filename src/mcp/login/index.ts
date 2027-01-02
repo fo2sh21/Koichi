@@ -15,9 +15,11 @@ export {
   issuerKeyHash,
   keyEntryName,
   loginIdentityKey,
+  loginServerKeyHash,
   loginWhere,
+  serverEntryName,
 } from "./identity.ts";
-export type { LoginIdentity, LoginIssuerRecord, LoginKeyRecord } from "./identity.ts";
+export type { LoginIdentity, LoginIssuerRecord, LoginKeyRecord, LoginServerRecord } from "./identity.ts";
 export { KEYCHAIN_SERVICE, NO_KEYCHAIN_MESSAGE, requireKeychain, systemKeychain } from "./keychain.ts";
 export { loginState, loginToServer, logoutOfServer } from "./login.ts";
 export type { LoginState, LoginStateOptions, LoginToServerOptions, LogoutOfServerOptions } from "./login.ts";

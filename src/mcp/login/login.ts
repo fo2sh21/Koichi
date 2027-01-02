@@ -22,6 +22,7 @@ import {
 } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
 import { formatSdkLoginError, markLoggedOut } from "./provider-shared.ts";
+import { readListedLoginKeys, writeListedLoginKeys } from "./server-index.ts";
 import {
   createInteractiveProvider,
   readCurrentLogin,
@@ -303,54 +304,130 @@ async function revokeBestEffort(
   }
 }
 
-export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<void> {
+function loopbackAllowedFor(record: LoginIssuerRecord, fallback: boolean): boolean {
+  try {
+    return isLoopbackHostname(new URL(record.issuer).hostname);
+  } catch {
+    return fallback;
+  }
+}
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<number> {
   const keychain = requireKeychain(opts.keychain);
-  const keyHash = loginIdentityKey(opts.identity);
-  const allowLoopback = (() => {
+  const currentKeyHash = loginIdentityKey(opts.identity);
+  const fallbackLoopback = (() => {
     try {
       return isLoopbackHostname(new URL(opts.identity.address).hostname);
     } catch {
       return false;
     }
   })();
+  const listed = await readListedLoginKeys(keychain, opts.identity);
+  const keyHashes = new Set<string>(listed);
+  keyHashes.add(currentKeyHash);
 
   const revokedTokens = new Set<string>();
-  const snapshot = await readCurrentLogin(keychain, keyHash);
-  if (snapshot) {
-    await revokeBestEffort(opts.fetch, snapshot.issuerRecord, allowLoopback, revokedTokens);
+  const snapshots = new Map<string, LoginIssuerRecord>();
+  for (const keyHash of keyHashes) {
+    const snapshot = await readCurrentLogin(keychain, keyHash);
+    if (!snapshot) continue;
+    snapshots.set(keyHash, snapshot.issuerRecord);
+    await revokeBestEffort(
+      opts.fetch,
+      snapshot.issuerRecord,
+      loopbackAllowedFor(snapshot.issuerRecord, fallbackLoopback),
+      revokedTokens,
+    );
   }
 
-  await withLoginLock(opts.stateDir, keyHash, async () => {
+  const errors: Error[] = [];
+  const removedKeys = new Set<string>();
+  let removed = 0;
+  for (const keyHash of keyHashes) {
+    const keyErrors: Error[] = [];
+    let hadLogin = false;
     try {
-      const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-      const issuerHashes = new Set<string>();
-      if (keyRecord?.v === 1) {
-        for (const hash of keyRecord.issuers) {
-          if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+      await withLoginLock(opts.stateDir, keyHash, async () => {
+        try {
+          const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
+          const issuerHashes = new Set<string>();
+          if (keyRecord?.v === 1) {
+            hadLogin = true;
+            for (const hash of keyRecord.issuers) {
+              if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+            }
+            if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
+          }
+          const snapshot = snapshots.get(keyHash);
+          if (snapshot) {
+            hadLogin = true;
+            issuerHashes.add(issuerKeyHash(snapshot.issuer));
+          }
+          const current = await readCurrentLogin(keychain, keyHash);
+          if (current) {
+            hadLogin = true;
+            issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
+            await revokeBestEffort(
+              opts.fetch,
+              current.issuerRecord,
+              loopbackAllowedFor(current.issuerRecord, fallbackLoopback),
+              revokedTokens,
+            );
+          }
+          let issuersGone = true;
+          for (const hash of issuerHashes) {
+            try {
+              await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+            } catch (err) {
+              issuersGone = false;
+              keyErrors.push(toError(err));
+            }
+          }
+          if (issuersGone) {
+            try {
+              await deleteEntry(keychain, keyEntryName(keyHash));
+            } catch (err) {
+              keyErrors.push(toError(err));
+            }
+          }
+        } finally {
+          markLoggedOut(keyHash);
         }
-        if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
-      }
-      if (snapshot) issuerHashes.add(issuerKeyHash(snapshot.issuerRecord.issuer));
-      const current = await readCurrentLogin(keychain, keyHash);
-      if (current) {
-        issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
-        await revokeBestEffort(opts.fetch, current.issuerRecord, allowLoopback, revokedTokens);
-      }
-
-      for (const hash of issuerHashes) {
-        await deleteEntry(keychain, issuerEntryName(keyHash, hash));
-      }
-      await deleteEntry(keychain, keyEntryName(keyHash));
-    } finally {
-      markLoggedOut(keyHash);
+      });
+    } catch (err) {
+      keyErrors.push(toError(err));
     }
-  });
+    if (keyErrors.length === 0) {
+      removedKeys.add(keyHash);
+      if (hadLogin) removed += 1;
+    } else {
+      errors.push(...keyErrors);
+    }
+  }
+
+  if (listed.length > 0) {
+    const remaining = listed.filter((key) => !removedKeys.has(key));
+    if (remaining.length !== listed.length) {
+      try {
+        await writeListedLoginKeys(keychain, opts.identity, remaining);
+      } catch (err) {
+        errors.push(toError(err));
+      }
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new Error("Could not remove every saved login for this server.");
+  return removed;
 }
 
 export async function loginState(opts: LoginStateOptions): Promise<LoginState> {
   const keychain = requireKeychain(opts.keychain);
   const keyHash = loginIdentityKey(opts.identity);
-  const current = await readCurrentLogin(keychain, keyHash);
+  const current = await readCurrentLogin(keychain, keyHash, opts.identity);
   if (!current?.issuerRecord.tokens?.access_token) return "none";
   const expiresAt = current.issuerRecord.expiresAt;
   if (expiresAt !== undefined && expiresAt <= (opts.now ?? Date.now)()) return "expired";

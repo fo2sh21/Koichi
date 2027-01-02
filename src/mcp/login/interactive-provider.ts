@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/client";
 import type { KeychainStore } from "../link.ts";
 import { loginIdentityKey, type LoginIdentity, type LoginIssuerRecord } from "./identity.ts";
+import { listLoginKey } from "./server-index.ts";
 import {
   SILENT_LOGGER,
   assertMetadataEndpoints,
@@ -151,6 +152,7 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       await withLoginLock(opts.stateDir, keyHash, async () => {
         if (opts.signal?.aborted) throw new Error("Login was cancelled.");
         await saveIssuerRecord(opts.keychain, keyHash, record);
+        await listLoginKey(opts.keychain, opts.identity, keyHash);
       });
     },
     redirectToAuthorization(authorizationUrl: URL) {
