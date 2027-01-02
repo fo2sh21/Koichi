@@ -12,14 +12,16 @@ import {
   shortMcpError,
   type McpToolExecution,
 } from "./server-tool.ts";
-import type {
-  McpCallContext,
-  McpCallResult,
-  McpConfig,
-  McpDefinitionStore,
-  McpRemembered,
-  McpServerEntry,
-  McpToolState,
+import {
+  McpConnectionLost,
+  McpServerError,
+  type McpCallContext,
+  type McpCallResult,
+  type McpConfig,
+  type McpDefinitionStore,
+  type McpRemembered,
+  type McpServerEntry,
+  type McpToolState,
 } from "./types.ts";
 
 export const MAX_GUIDE_DISPLAY_CHARS = 4_000;
@@ -156,7 +158,8 @@ export async function applyMcpCheck(
       { server, tools: toCheck, ...(accepted.length > 0 ? { accepted } : {}) },
       callCtx.signal,
     );
-  } catch {
+  } catch (err) {
+    if (err instanceof McpConnectionLost) throw err;
     for (const tool of toCheck) addCheckWarning(conn, server, tool.definition.name);
     return current;
   }
@@ -221,6 +224,17 @@ export async function listAndRememberMcp(
   return applyMcpCheck(store, conn, entry.item.name, itemHash, remembered, callCtx);
 }
 
+async function beforeMcpCall<T>(server: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof McpConnectionLost) {
+      throw new McpServerError(`Server "${server}" disconnected before the call was sent; the call was not sent.`);
+    }
+    throw err;
+  }
+}
+
 export async function runMcpCall(
   entries: ReadonlyMap<string, McpServerEntry>,
   store: McpDefinitionStore,
@@ -229,35 +243,41 @@ export async function runMcpCall(
   callCtx: McpCallContext,
 ): Promise<McpCallResult> {
   try {
-    const entry = entries.get(exec.server);
-    if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
-    if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
-    let live = conn.liveClientFor(callCtx.sessionId, exec.server);
-    if (live) {
-      const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
-      if (currentHash === null || currentHash !== live.itemHash) {
-        await conn.dropClient(callCtx.sessionId, exec.server);
-        if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
-        live = null;
+    const live = await beforeMcpCall(exec.server, async () => {
+      const entry = entries.get(exec.server);
+      if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
+      if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
+      let live = conn.liveClientFor(callCtx.sessionId, exec.server);
+      if (live) {
+        const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
+        if (currentHash === null || currentHash !== live.itemHash) {
+          await conn.dropClient(callCtx.sessionId, exec.server);
+          if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
+          live = null;
+        }
       }
-    }
-    if (!live) {
-      live = await conn.ensureClient(entry, callCtx);
-    }
-    const listing = await live.client.list(callCtx.signal);
-    clearNeedsLogin(conn, exec.server);
-    let remembered = conn.setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
-    remembered = await applyMcpCheck(store, conn, exec.server, live.itemHash, remembered, callCtx);
+      if (!live) {
+        live = await conn.ensureClient(entry, callCtx);
+      }
+      const listing = await live.client.list(callCtx.signal);
+      clearNeedsLogin(conn, exec.server);
+      let remembered = conn.setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
+      remembered = await applyMcpCheck(store, conn, exec.server, live.itemHash, remembered, callCtx);
+      if (exec.isResource) {
+        assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
+      } else {
+        const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
+        if (!liveTool || liveTool.defHash !== exec.defHash) {
+          throw new Error("this tool changed since it was looked up; search for it again");
+        }
+        if (liveTool.status === "off") {
+          throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
+        }
+      }
+      return live;
+    });
     if (exec.isResource) {
-      assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
       return await live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
-    }
-    const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
-    if (!liveTool || liveTool.defHash !== exec.defHash) {
-      throw new Error("this tool changed since it was looked up; search for it again");
-    }
-    if (liveTool.status === "off") {
-      throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
     }
     return await live.client.call(exec.tool, exec.args, callCtx.signal);
   } catch (err) {

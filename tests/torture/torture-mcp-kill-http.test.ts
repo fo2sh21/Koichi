@@ -187,12 +187,9 @@ describe("torture: HTTP MCP server on localhost", () => {
       expect(await waitAllDead([server.pid], 4_000)).toEqual([]);
       await promptToEnd(harness.rpc, sid, "gone");
       const gone = outcomesForTool(harness.db, latestTurnRunId(harness.db, sid), "web__act");
-      expect(gone.results.length + gone.unconfirmed.length).toBe(1);
-      if (gone.results.length === 1) {
-        expect(JSON.parse(gone.results[0]!.payload).ok).toBe(false);
-      } else {
-        expect(JSON.parse(gone.unconfirmed[0]!.payload).reason).toBe("mcp_connection_lost");
-      }
+      expect(gone.results.length).toBe(1);
+      expect(gone.unconfirmed.length).toBe(0);
+      expect(JSON.parse(gone.results[0]!.payload).ok).toBe(false);
       expect(callIdsOf(env.paths.log).includes("gone")).toBe(false);
       expect(effectIdsOf(env.paths.effect).includes("gone")).toBe(false);
 
