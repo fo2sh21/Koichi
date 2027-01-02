@@ -86,9 +86,9 @@ test("a guide that is Koichi's own command is skipped with a warning and the oth
 
 test("a guide that is Koichi's own command cannot be listed or approved, and does not block the list", async () => {
   const { stateDir, projectRoot } = makeDirs();
-  writeOwnGuide(stateDir);
   const orig = process.env.KOICHI_USER_CONFIG;
   delete process.env.KOICHI_USER_CONFIG;
+  writeOwnGuide(stateDir);
   const db = openLog(":memory:");
   const daemon = await startDaemon({
     catalog: defaultCatalog(),
