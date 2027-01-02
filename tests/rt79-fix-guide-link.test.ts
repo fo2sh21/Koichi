@@ -55,6 +55,8 @@ test("a guide that reaches cli.ts through a directory link is skipped at config 
   const linkedSrc = join(base, "linked-src");
   symlinkSync(join(REPO, "src"), linkedSrc, "junction");
   const linkedCli = join(linkedSrc, "runtime", "cli.ts");
+  const orig = process.env.KOICHI_USER_CONFIG;
+  delete process.env.KOICHI_USER_CONFIG;
   const userPath = userConfigPathForState(stateDir);
   mkdirSync(dirname(userPath), { recursive: true });
   writeFileSync(
@@ -67,8 +69,6 @@ test("a guide that reaches cli.ts through a directory link is skipped at config 
     }),
     "utf8",
   );
-  const orig = process.env.KOICHI_USER_CONFIG;
-  delete process.env.KOICHI_USER_CONFIG;
   const db = openLog(":memory:");
   const daemon = await startDaemon({
     catalog: defaultCatalog(),
