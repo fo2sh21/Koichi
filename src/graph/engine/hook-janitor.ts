@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
+import { formatJanitorNote, JANITOR_UNKNOWN_NOTE } from "../../core/store/hook-changes.ts";
 import { runJanitors, type JanitorResult } from "../../hooks/janitor.ts";
 import { hashCanonicalPath } from "../../tools/contracts.ts";
 import { rootRealOf } from "../../tools/paths.ts";
@@ -14,7 +15,6 @@ import { rcRegistry, type RunContext } from "./run-context.ts";
 import type { GraphRunOutcome } from "./types.ts";
 
 const JANITOR_EDIT_TOOLS = new Set(["write_file", "edit_file", "hashline_edit", "move_path", "delete_path"]);
-const NOTE_MAX_FILES = 10;
 
 function editedFilesFrom(projectRoot: string, toolName: string, verdictAbs: string | undefined, output: unknown): string[] {
   const rootReal = rootRealOf(projectRoot) ?? projectRoot;
@@ -54,16 +54,6 @@ function editedFilesFrom(projectRoot: string, toolName: string, verdictAbs: stri
     rels.push(rel);
   }
   return rels;
-}
-
-function formatJanitorNote(rels: readonly string[]): string {
-  const shown = rels.slice(0, NOTE_MAX_FILES).join(", ");
-  if (rels.length === 1) return `An edit hook changed ${shown}. Read it again before editing.`;
-  const extra = rels.length - NOTE_MAX_FILES;
-  if (extra > 0) {
-    return `An edit hook changed ${rels.length} files: ${shown}, and ${extra} more. Read them again before editing.`;
-  }
-  return `An edit hook changed ${rels.length} files: ${shown}. Read them again before editing.`;
 }
 
 function dropFromReadSet(readSet: Record<string, string>, abs: string): void {
@@ -199,7 +189,7 @@ export async function runEditJanitors(
   if (recorded.postFailed) {
     rc.pendingNotes.push({
       source: "harness",
-      item: { kind: "note", text: "An edit hook ran, but Koichi could not check what it changed. Read files again before editing." },
+      item: { kind: "note", text: JANITOR_UNKNOWN_NOTE },
     });
   } else if (recorded.changedRels.length > 0) {
     rc.pendingNotes.push({

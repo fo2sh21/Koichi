@@ -11,7 +11,7 @@ import {
 } from "./transcript.ts";
 import { projectedTranscript } from "./projections.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
-import { parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
+import { hookChangedNote, parseHookChangedEvent, resolveHookChangedAbs, type ParsedHookChanged } from "./store/hook-changes.ts";
 import { hashCanonicalPath, rootRealOf } from "../tools/contracts.ts";
 import { recordToolReadSet, type ReadSet } from "../tools/read-set.ts";
 import type { TodoItem } from "../tools/todo.ts";
@@ -181,15 +181,22 @@ export function buildHandoverSeed(
     if (typeof hash === "string" && hash !== "") seed.fromPin = { snapshotHash: hash, registryVersion: null };
   }
   const todoProposals = new Map<number, unknown>();
+  const pendingHookChanges: ParsedHookChanged[] = [];
   for (const e of events) {
     if (e.kind === "session.handover" && e.actor === "kernel") {
       seedFromPriorHandover(seed, parsePayload(e.payload));
       indexKnownAbs();
       continue;
     }
+    if (e.kind === "model.request" && e.actor === "kernel") {
+      const purpose = parsePayload(e.payload)?.purpose;
+      if (typeof purpose !== "string" || purpose === "") pendingHookChanges.length = 0;
+      continue;
+    }
     if (e.kind === "hook.changed" && e.actor === "kernel") {
       const parsed = parseHookChangedEvent(e, { stateDir: opts?.stateDir });
       if (!parsed) continue;
+      pendingHookChanges.push(parsed);
       indexKnownAbs();
       const clearAll = parsed.truncated || parsed.incomplete === true;
       if (clearAll) {
@@ -234,6 +241,13 @@ export function buildHandoverSeed(
   seed.modelWritten = Array.from(new Set(seed.modelWritten));
   seed.activeToolsets = Array.from(new Set(seed.activeToolsets));
   seed.items = carriedTranscript(db, fromRunId, untilSeq);
+  const emitted = new Set<string>();
+  for (const parsed of pendingHookChanges) {
+    const text = hookChangedNote(parsed);
+    if (text === null || emitted.has(text)) continue;
+    emitted.add(text);
+    seed.items.push({ source: "harness", item: { kind: "note", text } });
+  }
   return seed;
 }
 

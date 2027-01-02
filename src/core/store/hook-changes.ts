@@ -9,6 +9,20 @@ import type { SnapshotResult } from "./snapshot.ts";
 export const HOOK_CHANGED_EVENT = "hook.changed";
 export const HOOK_CHANGED_MAX_FILES = 2000;
 const INLINE_FILES_MAX_BYTES = 180_000;
+const NOTE_MAX_FILES = 10;
+
+export const JANITOR_UNKNOWN_NOTE =
+  "An edit hook ran, but Koichi could not check what it changed. Read files again before editing.";
+
+export function formatJanitorNote(rels: readonly string[], total = rels.length): string {
+  const shown = rels.slice(0, NOTE_MAX_FILES).join(", ");
+  if (total === 1) return `An edit hook changed ${shown}. Read it again before editing.`;
+  const extra = total - NOTE_MAX_FILES;
+  if (extra > 0) {
+    return `An edit hook changed ${total} files: ${shown}, and ${extra} more. Read them again before editing.`;
+  }
+  return `An edit hook changed ${total} files: ${shown}. Read them again before editing.`;
+}
 
 export type HookChangedWhen = "edit" | "settled";
 
@@ -210,6 +224,15 @@ export function parseHookChangedEvent(
     fileCount: declaredCount ?? files.length,
     ...(typeof parsed.checkpointEventId === "number" ? { checkpointEventId: parsed.checkpointEventId } : {}),
   };
+}
+
+export function hookChangedNote(
+  parsed: Pick<ParsedHookChanged, "files" | "fileCount" | "truncated" | "incomplete" | "incompleteReason">,
+): string | null {
+  if (parsed.incompleteReason === "post_snapshot_failed") return JANITOR_UNKNOWN_NOTE;
+  const rels = parsed.files.map((file) => file.path);
+  if (rels.length === 0) return parsed.truncated ? JANITOR_UNKNOWN_NOTE : null;
+  return formatJanitorNote(rels, Math.max(parsed.fileCount, rels.length));
 }
 
 export function hookChangedWholeUnknown(
