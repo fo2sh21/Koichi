@@ -154,9 +154,9 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       await withLoginLock(opts.stateDir, keyHash, async () => {
         if (opts.signal?.aborted) throw new Error("Login was cancelled.");
         // Listed first: a login that is saved but not listed would be missed by logout.
-        const added = await listLoginKey(opts.keychain, opts.identity, keyHash);
+        const added = await listLoginKey(opts.keychain, opts.identity, keyHash, opts.stateDir);
         if (opts.signal?.aborted) {
-          if (added) await unlistLoginKey(opts.keychain, opts.identity, keyHash).catch(() => {});
+          if (added) await unlistLoginKey(opts.keychain, opts.identity, keyHash, opts.stateDir).catch(() => {});
           throw new Error("Login was cancelled.");
         }
         await saveIssuerRecord(opts.keychain, keyHash, record);

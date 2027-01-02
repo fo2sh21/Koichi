@@ -11,7 +11,7 @@ import {
 } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
 import { markLoggedOut, readCurrentLogin, withLoginLock } from "./provider-shared.ts";
-import { readListedLoginKeys, writeListedLoginKeys } from "./server-index.ts";
+import { readListedLoginKeys, unlistLoginKey } from "./server-index.ts";
 import { assertSafeLoginUrl, isLoopbackHostname, storedLoginOrigins } from "./urls.ts";
 
 const REVOKE_TIMEOUT_MS = 5_000;
@@ -137,120 +137,119 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
       return false;
     }
   })();
-  const listed = await readListedLoginKeys(keychain, opts.identity);
-  const keyHashes = new Set<string>(listed);
-  keyHashes.add(currentKeyHash);
-
   const revokedTokens = new Set<string>();
   let revocationFailed = false;
-  const results = await Promise.all(
-    [...keyHashes].map(async (keyHash): Promise<KeyLogoutResult> => {
-      const keyErrors: Error[] = [];
-      let hadLogin = false;
-      let snapshotIssuer: string | undefined;
-      const snapshot = await readCurrentLogin(keychain, keyHash);
-      if (snapshot) {
-        snapshotIssuer = snapshot.issuerRecord.issuer;
-        const valid = parseStoredIssuerRecord(snapshot.issuerRecord);
-        if (valid) {
-          if (
-            await revokeBestEffort(
-              opts.fetch,
-              valid,
-              loopbackAllowedFor(valid, fallbackLoopback),
-              revokedTokens,
-            )
-          ) {
-            revocationFailed = true;
-          }
+
+  const logoutKey = async (keyHash: string): Promise<KeyLogoutResult> => {
+    const keyErrors: Error[] = [];
+    let hadLogin = false;
+    let snapshotIssuer: string | undefined;
+    const snapshot = await readCurrentLogin(keychain, keyHash);
+    if (snapshot) {
+      snapshotIssuer = snapshot.issuerRecord.issuer;
+      const valid = parseStoredIssuerRecord(snapshot.issuerRecord);
+      if (valid) {
+        if (
+          await revokeBestEffort(
+            opts.fetch,
+            valid,
+            loopbackAllowedFor(valid, fallbackLoopback),
+            revokedTokens,
+          )
+        ) {
+          revocationFailed = true;
         }
       }
-      try {
-        await withLoginLock(opts.stateDir, keyHash, async () => {
-          try {
-            const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-            const issuerHashes = new Set<string>();
-            if (keyRecord?.v === 1) {
-              hadLogin = true;
-              if (Array.isArray(keyRecord.issuers)) {
-                for (const hash of keyRecord.issuers) {
-                  if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
-                }
-              }
-              if (typeof keyRecord.lastIssuer === "string" && keyRecord.lastIssuer.length > 0) {
-                issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
+    }
+    try {
+      await withLoginLock(opts.stateDir, keyHash, async () => {
+        try {
+          const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
+          const issuerHashes = new Set<string>();
+          if (keyRecord?.v === 1) {
+            hadLogin = true;
+            if (Array.isArray(keyRecord.issuers)) {
+              for (const hash of keyRecord.issuers) {
+                if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
               }
             }
-            if (snapshotIssuer !== undefined) {
-              hadLogin = true;
-              issuerHashes.add(issuerKeyHash(snapshotIssuer));
+            if (typeof keyRecord.lastIssuer === "string" && keyRecord.lastIssuer.length > 0) {
+              issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
             }
-            const current = await readCurrentLogin(keychain, keyHash);
-            if (current) {
-              hadLogin = true;
-              issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
-            }
-            const records: LoginIssuerRecord[] = [];
-            for (const hash of issuerHashes) {
-              const raw = await readEntry<unknown>(keychain, issuerEntryName(keyHash, hash));
-              const record = parseStoredIssuerRecord(raw);
-              if (record) records.push(record);
-            }
-            await Promise.all(
-              records.map(async (record) => {
-                if (
-                  await revokeBestEffort(opts.fetch, record, loopbackAllowedFor(record, fallbackLoopback), revokedTokens)
-                ) {
-                  revocationFailed = true;
-                }
-              }),
-            );
-            let issuersGone = true;
-            for (const hash of issuerHashes) {
-              try {
-                await deleteEntry(keychain, issuerEntryName(keyHash, hash));
-              } catch (err) {
-                issuersGone = false;
-                keyErrors.push(toError(err));
-              }
-            }
-            if (issuersGone) {
-              try {
-                await deleteEntry(keychain, keyEntryName(keyHash));
-              } catch (err) {
-                keyErrors.push(toError(err));
-              }
-            }
-          } finally {
-            markLoggedOut(keyHash);
           }
-        });
-      } catch (err) {
-        keyErrors.push(toError(err));
-      }
-      return { keyHash, hadLogin, errors: keyErrors };
-    }),
-  );
+          if (snapshotIssuer !== undefined) {
+            hadLogin = true;
+            issuerHashes.add(issuerKeyHash(snapshotIssuer));
+          }
+          const current = await readCurrentLogin(keychain, keyHash);
+          if (current) {
+            hadLogin = true;
+            issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
+          }
+          const records: LoginIssuerRecord[] = [];
+          for (const hash of issuerHashes) {
+            const raw = await readEntry<unknown>(keychain, issuerEntryName(keyHash, hash));
+            const record = parseStoredIssuerRecord(raw);
+            if (record) records.push(record);
+          }
+          await Promise.all(
+            records.map(async (record) => {
+              if (
+                await revokeBestEffort(opts.fetch, record, loopbackAllowedFor(record, fallbackLoopback), revokedTokens)
+              ) {
+                revocationFailed = true;
+              }
+            }),
+          );
+          let issuersGone = true;
+          for (const hash of issuerHashes) {
+            try {
+              await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+            } catch (err) {
+              issuersGone = false;
+              keyErrors.push(toError(err));
+            }
+          }
+          if (issuersGone) {
+            try {
+              await deleteEntry(keychain, keyEntryName(keyHash));
+            } catch (err) {
+              keyErrors.push(toError(err));
+            }
+          }
+          if (keyErrors.length === 0) {
+            try {
+              await unlistLoginKey(keychain, opts.identity, keyHash, opts.stateDir);
+            } catch (err) {
+              keyErrors.push(toError(err));
+            }
+          }
+        } finally {
+          markLoggedOut(keyHash);
+        }
+      });
+    } catch (err) {
+      keyErrors.push(toError(err));
+    }
+    return { keyHash, hadLogin, errors: keyErrors };
+  };
 
   const errors: Error[] = [];
-  const removedKeys = new Set<string>();
+  const skippedKeys = new Set<string>();
   let removed = 0;
-  for (const result of results) {
-    if (result.errors.length === 0) {
-      removedKeys.add(result.keyHash);
-      if (result.hadLogin) removed += 1;
-    } else {
-      errors.push(...result.errors);
-    }
-  }
-
-  if (listed.length > 0) {
-    const remaining = listed.filter((key) => !removedKeys.has(key));
-    if (remaining.length !== listed.length) {
-      try {
-        await writeListedLoginKeys(keychain, opts.identity, remaining);
-      } catch (err) {
-        errors.push(toError(err));
+  for (let round = 0; round < 3; round++) {
+    const listed = await readListedLoginKeys(keychain, opts.identity);
+    const candidates = new Set<string>(listed);
+    if (round === 0) candidates.add(currentKeyHash);
+    const keyHashes = [...candidates].filter((keyHash) => !skippedKeys.has(keyHash));
+    if (keyHashes.length === 0) break;
+    const results = await Promise.all(keyHashes.map((keyHash) => logoutKey(keyHash)));
+    for (const result of results) {
+      if (result.errors.length === 0) {
+        if (result.hadLogin) removed += 1;
+      } else {
+        errors.push(...result.errors);
+        skippedKeys.add(result.keyHash);
       }
     }
   }

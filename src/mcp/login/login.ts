@@ -46,6 +46,7 @@ export interface LoginToServerOptions {
 export interface LoginStateOptions {
   identity: LoginIdentity;
   keychain: KeychainStore | null;
+  stateDir?: string;
   now?: () => number;
 }
 
@@ -239,7 +240,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
 export async function loginState(opts: LoginStateOptions): Promise<LoginState> {
   const keychain = requireKeychain(opts.keychain);
   const keyHash = loginIdentityKey(opts.identity);
-  const current = await readCurrentLogin(keychain, keyHash, opts.identity);
+  const current = await readCurrentLogin(keychain, keyHash, opts.identity, opts.stateDir);
   if (!current?.issuerRecord.tokens?.access_token) return "none";
   const expiresAt = current.issuerRecord.expiresAt;
   if (expiresAt !== undefined && expiresAt <= (opts.now ?? Date.now)()) return "expired";

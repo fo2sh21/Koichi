@@ -64,7 +64,7 @@ function resolveKeychain(opts: McpLoginCommandOptions): KeychainStore | null {
 
 export async function mcpLoginStatusLabel(
   entry: McpServerEntry,
-  opts: { keychain?: KeychainStore | null; now?: () => number } = {},
+  opts: { keychain?: KeychainStore | null; now?: () => number; stateDir?: string } = {},
 ): Promise<string> {
   const keychain = opts.keychain === undefined ? systemKeychain() : opts.keychain;
   if (!keychain) return "needs login";
@@ -72,6 +72,7 @@ export async function mcpLoginStatusLabel(
     const state = await loginState({
       identity: mcpLoginIdentity(entry),
       keychain,
+      ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
     return state === "in" ? "logged in" : state === "expired" ? "login expired" : "needs login";

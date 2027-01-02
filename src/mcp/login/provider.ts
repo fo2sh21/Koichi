@@ -92,7 +92,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
     const t = now();
     if (!force && t - lastReadAt < KEYCHAIN_RECHECK_MS) return cached;
     const store = requireKeychain(opts.keychain);
-    const current = await readCurrentLogin(store, keyHash, opts.identity);
+    const current = await readCurrentLogin(store, keyHash, opts.identity, opts.stateDir);
     cached = current?.issuerRecord;
     lastReadAt = now();
     seenLogoutEpoch = getLogoutEpoch(keyHash);
@@ -101,7 +101,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
 
   const runRenew = async (beforeAccess: string | undefined): Promise<void> => {
     const store = requireKeychain(opts.keychain);
-    const current = await readCurrentLogin(store, keyHash, opts.identity);
+    const current = await readCurrentLogin(store, keyHash, opts.identity, opts.stateDir);
     if (!current) {
       cached = undefined;
       lastReturnedAccess = undefined;
@@ -200,7 +200,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
           err.code === OAuthErrorCode.InvalidClient ||
           err.code === OAuthErrorCode.UnauthorizedClient)
       ) {
-        await clearCurrentIssuer(store, keyHash, issuerRecord.issuer, opts.identity);
+        await clearCurrentIssuer(store, keyHash, issuerRecord.issuer, opts.identity, opts.stateDir);
         markLoggedOut(keyHash);
         cached = undefined;
         lastReturnedAccess = undefined;
@@ -278,7 +278,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
     let beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
     if (beforeAccess === undefined) {
       try {
-        const snapshot = await readCurrentLogin(store, keyHash, opts.identity);
+        const snapshot = await readCurrentLogin(store, keyHash, opts.identity, opts.stateDir);
         beforeAccess = snapshot?.issuerRecord.tokens?.access_token;
       } catch {}
     }

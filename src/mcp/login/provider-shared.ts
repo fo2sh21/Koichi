@@ -266,6 +266,7 @@ export async function readCurrentLogin(
   keychain: KeychainStore,
   keyHash: string,
   identity?: LoginIdentity,
+  stateDir?: string,
 ): Promise<{ keyRecord: LoginKeyRecord; issuerRecord: LoginIssuerRecord } | undefined> {
   const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
   if (!keyRecord || keyRecord.v !== 1 || typeof keyRecord.lastIssuer !== "string" || keyRecord.lastIssuer.length === 0) {
@@ -289,7 +290,7 @@ export async function readCurrentLogin(
   registerRecordSecrets(normalized);
   if (identity) {
     try {
-      await listLoginKey(keychain, identity, keyHash);
+      await listLoginKey(keychain, identity, keyHash, stateDir);
     } catch {}
   }
   return { keyRecord, issuerRecord: normalized };
@@ -370,6 +371,7 @@ export async function clearCurrentIssuer(
   keyHash: string,
   issuer: string,
   identity?: LoginIdentity,
+  stateDir?: string,
 ): Promise<void> {
   const hash = issuerKeyHash(issuer);
   await deleteEntry(keychain, issuerEntryName(keyHash, hash));
@@ -380,7 +382,7 @@ export async function clearCurrentIssuer(
     await deleteEntry(keychain, keyEntryName(keyHash));
     if (identity) {
       try {
-        await unlistLoginKey(keychain, identity, keyHash);
+        await unlistLoginKey(keychain, identity, keyHash, stateDir);
       } catch {}
     }
   } else {
