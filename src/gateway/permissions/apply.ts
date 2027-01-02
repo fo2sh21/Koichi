@@ -103,8 +103,12 @@ export function decidePermissionOverride(input: {
   const cats = askedCategories(input.mode, input.facts, merged);
   if (cats.length === 0) return { kind: "default" };
   const rawTable = guardedTable(input.mode, merged, input.facts);
+  const mcpSmartTable =
+    input.mcpTool === true && input.mode === "smart" && merged.source.smart.publish === "default"
+      ? { ...rawTable, smart: { ...rawTable.smart, publish: "review" as const } }
+      : rawTable;
   const clamped = input.mcpTool === true && input.mode !== "auto";
-  const eff = decide(input.mode, cats, clamped ? tableWithoutMcpAllow(input.mode, rawTable) : rawTable);
+  const eff = decide(input.mode, cats, clamped ? tableWithoutMcpAllow(input.mode, mcpSmartTable) : mcpSmartTable);
   const defTableMode: PermMode = input.mode === "smart" ? "build" : input.mode;
   const def = decide(defTableMode, cats, DEFAULT_TABLE);
   if (eff.value === def.value) return { kind: "default" };
