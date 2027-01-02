@@ -259,7 +259,14 @@ export async function handleSessionMethod(
   }
   if (method === "models.list") {
     const p = params as { projectRoot?: string };
-    return listModels(deps.stateDir, p.projectRoot ?? process.cwd(), deps.catalog.knownTools);
+    const projects = ctx.client?.projects;
+    const root =
+      typeof p.projectRoot === "string"
+        ? p.projectRoot
+        : projects && projects.length > 0
+          ? projects[0]!
+          : process.cwd();
+    return listModels(deps.stateDir, root, deps.catalog.knownTools);
   }
   if (method === "usage.get") {
     const p = params as { sessionId: string };
