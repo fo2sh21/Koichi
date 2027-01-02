@@ -63,7 +63,7 @@ export function statesEqual(expected: string, actual: string): boolean {
 
 /** Converts untrusted callback error parameters into a plain, short message. */
 export function formatCallbackError(error: string, description?: string): string {
-  const code = cleanMessageText(error, 64).toLowerCase();
+  const code = cleanMessageText(error.replace(/<[^>]*>/g, " "), 64).toLowerCase();
   const base = KNOWN_ERRORS[code] ?? `Login failed (${code || "unknown error"}).`;
   if (!description) return base;
   const cleaned = cleanMessageText(description.replace(/<[^>]*>/g, " "), MAX_ERROR_MESSAGE_CHARS);
