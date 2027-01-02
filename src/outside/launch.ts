@@ -1,5 +1,6 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { readHookConfig } from "../config/hooks.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { ensureStateSubdir } from "../core/state-dir.ts";
 import { containedIn, rootRealOf } from "../tools/contracts.ts";
@@ -99,6 +100,9 @@ function shortRunReason(item: OutsideItem, code: number | null, endReason: strin
 interface Running {
   item: OutsideItem;
   hash: string;
+  codeHash: string;
+  projectRoot: string;
+  configBacked: boolean;
   sessionId: string;
   process: OutsideProcess;
   graceful: boolean;
@@ -185,9 +189,15 @@ export class OutsideLauncher {
     });
     proc = started.process;
     const hash = started.hash;
+    const codeHash = started.codeHash;
     const stdout = (): string => Buffer.concat(chunks).toString("utf8");
     const fail = (message: string, cause: RunFailureCause): OutsideRunError =>
       new OutsideRunError(message, { stdout: stdout(), stderrTail: proc.stderrTail(), cause });
+    const checkStillApproved = (): void => {
+      if (item.kind !== "hook") return;
+      const why = this.notApprovedReason(item, opts.projectRoot, hash, codeHash, item.definedIn.length > 0 && existsSync(item.definedIn));
+      if (why !== null) throw fail(`${item.kind} ${item.name} stopped: ${why}`, "cancelled");
+    };
     proc.ready();
     const onAbort = () => {
       void proc.stop("cancelled");
@@ -200,6 +210,7 @@ export class OutsideLauncher {
     } catch (e) {
       if (proc.exitCode === 0 && proc.endReason === "ended with code 0") {
         if (outputExceeded) throw fail(`${item.kind} ${item.name} stopped: a call returned more than ${maxOutputBytes} bytes`, "output");
+        checkStillApproved();
         return { stdout: stdout(), hash };
       }
       if (proc.exitCode !== null && proc.exitCode !== 0) {
@@ -217,10 +228,11 @@ export class OutsideLauncher {
     if (outputExceeded) {
       throw fail(`${item.kind} ${item.name} stopped: a call returned more than ${maxOutputBytes} bytes`, "output");
     }
+    checkStillApproved();
     return { stdout: stdout(), hash };
   }
 
-  private spawnChecked(item: OutsideItem, opts: StartOptions): { process: OutsideProcess; hash: string } {
+  private spawnChecked(item: OutsideItem, opts: StartOptions): { process: OutsideProcess; hash: string; codeHash: string } {
     if (this.closed) throw new OutsideItemError("Koichi is shutting down");
     // From here to the start nothing may wait: what was checked is what starts.
     const seen = this.approvedNow(item, opts.projectRoot);
@@ -255,7 +267,17 @@ export class OutsideLauncher {
       trackDescendants: opts.trackDescendants === true,
       onOutput: opts.onOutput,
     });
-    const entry: Running = { item, hash: seen.hash, sessionId: opts.sessionId, process: started, graceful: opts.gracefulStop === true };
+    const codeHash = seen.codeHash ?? seen.hash;
+    const entry: Running = {
+      item,
+      hash: seen.hash,
+      codeHash,
+      projectRoot: opts.projectRoot,
+      configBacked: item.definedIn.length > 0 && existsSync(item.definedIn),
+      sessionId: opts.sessionId,
+      process: started,
+      graceful: opts.gracefulStop === true,
+    };
     this.running.add(entry);
     const settled = started.exited.then(() => started.stop("finished"));
     this.finishing.add(settled);
@@ -267,7 +289,7 @@ export class OutsideLauncher {
       if (this.running.size === 0) this.stopRecheck();
     });
     this.startRecheck();
-    return { process: started, hash: seen.hash };
+    return { process: started, hash: seen.hash, codeHash };
   }
 
   stopSession(sessionId: string): Promise<void> {
@@ -303,17 +325,48 @@ export class OutsideLauncher {
     );
   }
 
+  private currentHookItem(item: OutsideItem, projectRoot: string, configBacked: boolean): OutsideItem | null | undefined {
+    if (!configBacked) return undefined;
+    try {
+      const cfg = readHookConfig({ projectRoot, stateDir: this.opts.stateDir });
+      if (!cfg) return null;
+      return cfg.hooks.find((h) => h.item.name === item.name && h.item.layer === item.layer)?.item ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private notApprovedReason(
+    item: OutsideItem,
+    projectRoot: string,
+    hash: string,
+    codeHash: string,
+    configBacked: boolean,
+  ): string | null {
+    try {
+      if (item.kind !== "hook") {
+        return this.opts.approvals.isApproved(item.kind, item.name, hash) ? null : "its approval was removed";
+      }
+      const current = this.currentHookItem(item, projectRoot, configBacked);
+      if (current === null) return "it changed since it was approved";
+      const checkItem = current === undefined ? item : current;
+      if (this.stillApproved(checkItem, projectRoot, hash, codeHash)) return null;
+      return this.opts.approvals.isApproved(item.kind, item.name, hash)
+        ? "it changed since it was approved"
+        : "its approval was removed";
+    } catch {
+      return "its approval was removed";
+    }
+  }
+
   /** Another Koichi process can remove an approval, and this one only sees that in the file. */
   private startRecheck(): void {
     if (this.recheck) return;
     this.recheck = setInterval(() => {
-      void this.stopWhere((r) => {
-        try {
-          return !this.opts.approvals.isApproved(r.item.kind, r.item.name, r.hash);
-        } catch {
-          return true;
-        }
-      }, "its approval was removed", true);
+      for (const r of [...this.running]) {
+        const why = this.notApprovedReason(r.item, r.projectRoot, r.hash, r.codeHash, r.configBacked);
+        if (why !== null) void r.process.stop(why);
+      }
     }, this.opts.recheckMs ?? RECHECK_MS);
     this.recheck.unref?.();
   }

@@ -58,6 +58,9 @@ function failureDetail(name: string, e: unknown): { detail: string; output: stri
     if (e.message.includes("approval was removed")) {
       return { detail: `The janitor hook ${name} stopped because its approval was removed.`, output };
     }
+    if (e.message.includes("it changed since it was approved")) {
+      return { detail: `The janitor hook ${name} stopped because it changed since it was approved.`, output };
+    }
     if (e.message.includes("shutting down")) {
       return { detail: `The janitor hook ${name} stopped because Koichi is shutting down.`, output };
     }

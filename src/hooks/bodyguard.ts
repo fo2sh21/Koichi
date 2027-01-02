@@ -230,8 +230,12 @@ function saveOutput(ctx: RunContext, name: string, text: string): string | undef
 function detailForFailure(name: string, e: unknown, signal?: AbortSignal): { kind: "broken" | "changed"; detail: string; output: string } {
   if (e instanceof OutsideRunError) {
     const output = [e.stdout, e.stderrTail].filter((part) => part.length > 0).join("\n");
-    if (e.cause === "cancelled" && (e.message.includes("approval was removed") || e.message.includes("shutting down"))) {
-      const why = e.message.includes("approval was removed") ? "its approval was removed" : "Koichi is shutting down";
+    if (e.message.includes("approval was removed") || e.message.includes("it changed since it was approved") || e.message.includes("shutting down")) {
+      const why = e.message.includes("approval was removed")
+        ? "its approval was removed"
+        : e.message.includes("it changed since it was approved")
+          ? "it changed since it was approved"
+          : "Koichi is shutting down";
       return { kind: "changed", detail: `The guard ${name} stopped because ${why}, so this tool call was refused.`, output };
     }
     if (e.cause === "timeout") {
