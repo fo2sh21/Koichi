@@ -7,6 +7,7 @@ import { skillListEntries } from "../src/graph/engine/skill-entries.ts";
 import type { RunContext } from "../src/graph/engine/run-context.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { skillListText } from "../src/skills/list.ts";
+import type { Skill } from "../src/skills/types.ts";
 import { SkillSet } from "../src/skills/skill-set.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import type { ToolContext } from "../src/tools/contracts.ts";
@@ -188,4 +189,30 @@ test("harness skill list lists the user's own skill with its description before 
   } finally {
     plain.set.close();
   }
+});
+
+function plainSkills(prefix: string, count: number, layer: "user" | "project"): Skill[] {
+  return Array.from({ length: count }, (_, i) => ({
+    name: `${prefix}-${String(i).padStart(3, "0")}`,
+    description: "d".repeat(100),
+    layer,
+    hash: `${prefix}${i}`,
+  })) as unknown as Skill[];
+}
+
+test("a user with only own skills keeps every name before losing any", () => {
+  const skills = plainSkills("own", 40, "user");
+  const own = new Set(skills.map((s) => s.name));
+  const list = skillListText({ skills, windowTokens: 50_000, own });
+  for (const name of own) expect(list).toContain(`- ${name}`);
+  expect(list).toBe(skillListText({ skills, windowTokens: 50_000 }));
+});
+
+test("project skills never hide an own name when own descriptions alone do not fit", () => {
+  const mine = plainSkills("own", 40, "user");
+  const theirs = plainSkills("aa", 200, "project");
+  const own = new Set(mine.map((s) => s.name));
+  const list = skillListText({ skills: [...theirs, ...mine], windowTokens: 50_000, own });
+  for (const name of own) expect(list).toContain(`- ${name}`);
+  expect(Buffer.byteLength(list)).toBeLessThanOrEqual(1500);
 });
