@@ -131,13 +131,15 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       const client = clientsByIssuer.get(issuer);
       const meta = discovery?.authorizationServerMetadata;
       const revocationEndpoint = getRevocationEndpoint(meta);
+      const expiresAt = expiresAtFromTokens(tokens, now());
+      const expiresInMs = expiresAt === undefined ? undefined : expiresInMsFromTokens(tokens);
       const record: LoginIssuerRecord = {
         v: 1,
         issuer,
         ...(client ? { client } : {}),
         tokens: { ...tokens, issuer },
-        expiresAt: expiresAtFromTokens(tokens, now()),
-        expiresInMs: expiresInMsFromTokens(tokens),
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+        ...(expiresInMs !== undefined ? { expiresInMs } : {}),
         ...(resourceUrl ? { resource: resourceUrl } : {}),
         origins: [...loginOrigins],
         ...(meta?.token_endpoint ? { tokenEndpoint: meta.token_endpoint } : {}),

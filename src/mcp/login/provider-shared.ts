@@ -181,16 +181,27 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
   };
 }
 
+const MAX_LOGIN_DATE_MS = 8_640_000_000_000_000;
+
+function storedExpiryValue(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return value <= MAX_LOGIN_DATE_MS ? value : undefined;
+}
+
 export function expiresInMsFromTokens(tokens: StoredOAuthTokens): number | undefined {
   const ttl = tokens.expires_in;
   if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl <= 0) return undefined;
-  return ttl * 1000;
+  const ms = ttl * 1000;
+  if (!Number.isFinite(ms) || ms > MAX_LOGIN_DATE_MS) return undefined;
+  return ms;
 }
 
 export function expiresAtFromTokens(tokens: StoredOAuthTokens, nowMs: number): number | undefined {
   const ttlMs = expiresInMsFromTokens(tokens);
   if (ttlMs === undefined) return undefined;
-  return nowMs + ttlMs;
+  const at = nowMs + ttlMs;
+  if (!Number.isFinite(at) || at > MAX_LOGIN_DATE_MS) return undefined;
+  return at;
 }
 
 export function renewBeforeMs(
@@ -267,13 +278,21 @@ export async function readCurrentLogin(
   if (!issuerRecord || issuerRecord.v !== 1 || issuerRecord.issuer !== keyRecord.lastIssuer) {
     return undefined;
   }
-  registerRecordSecrets(issuerRecord);
+  const { expiresAt: rawExpiresAt, expiresInMs: rawExpiresInMs, ...rest } = issuerRecord;
+  const expiresAt = storedExpiryValue(rawExpiresAt);
+  const expiresInMs = storedExpiryValue(rawExpiresInMs);
+  const normalized: LoginIssuerRecord = {
+    ...rest,
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+    ...(expiresInMs !== undefined ? { expiresInMs } : {}),
+  };
+  registerRecordSecrets(normalized);
   if (identity) {
     try {
       await listLoginKey(keychain, identity, keyHash);
     } catch {}
   }
-  return { keyRecord, issuerRecord };
+  return { keyRecord, issuerRecord: normalized };
 }
 
 export async function saveIssuerRecord(

@@ -222,12 +222,19 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
         } catch {}
       }
     }
-    const { revocationEndpoint: _savedRevocationEndpoint, ...recordWithoutRevocation } = issuerRecord;
+    const {
+      revocationEndpoint: _savedRevocationEndpoint,
+      expiresAt: _savedExpiresAt,
+      expiresInMs: _savedExpiresInMs,
+      ...recordBase
+    } = issuerRecord;
+    const renewedExpiresAt = expiresAtFromTokens(stamped, now());
+    const renewedExpiresInMs = renewedExpiresAt === undefined ? undefined : expiresInMsFromTokens(stamped);
     const nextRecord: LoginIssuerRecord = {
-      ...(metadata ? recordWithoutRevocation : issuerRecord),
+      ...recordBase,
       tokens: stamped,
-      expiresAt: expiresAtFromTokens(stamped, now()),
-      expiresInMs: expiresInMsFromTokens(stamped),
+      ...(renewedExpiresAt !== undefined ? { expiresAt: renewedExpiresAt } : {}),
+      ...(renewedExpiresInMs !== undefined ? { expiresInMs: renewedExpiresInMs } : {}),
       ...(metadata?.token_endpoint ? { tokenEndpoint: metadata.token_endpoint } : {}),
       ...(revocationEndpoint ? { revocationEndpoint } : {}),
       ...(metadata?.token_endpoint_auth_methods_supported
