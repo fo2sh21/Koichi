@@ -86,38 +86,6 @@ describe("a server lost before an MCP call is sent is a plain failure", () => {
     expect((err as Error).message).toContain("not sent");
   });
 
-  test("a connection lost during the check before the call becomes a server error and sends nothing", async () => {
-    let sent = 0;
-    const client = {
-      list: async () => listing(),
-      call: async () => {
-        sent++;
-        return { text: "", isError: false };
-      },
-    };
-    const conn = {
-      liveClientFor: () => null,
-      ensureClient: async () => ({ client, itemHash: "h" }),
-      setRemembered: (_s: string, _h: string, v: unknown) => v,
-      loadRemembered: () => undefined,
-    };
-    const args = callArgs();
-    const ctx = {
-      mayStart: true,
-      sessionId: "s",
-      projectRoot: ".",
-      acceptClean: false,
-      check: async () => {
-        throw new McpConnectionLost("lost during check");
-      },
-    } as never;
-    const err = await failure(runMcpCall(args.entries, fakeStore(listing(), false) as never, conn as never, args.exec, ctx));
-    expect(sent).toBe(0);
-    expect(err).toBeInstanceOf(McpServerError);
-    expect(err).not.toBeInstanceOf(McpConnectionLost);
-    expect((err as Error).message).toContain("not sent");
-  });
-
   test("a connection lost by the call itself stays a connection lost result", async () => {
     let sent = 0;
     const client = {

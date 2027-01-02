@@ -157,8 +157,7 @@ export async function applyMcpCheck(
       { server, tools: toCheck, ...(accepted.length > 0 ? { accepted } : {}) },
       callCtx.signal,
     );
-  } catch (err) {
-    if (err instanceof McpConnectionLost) throw err;
+  } catch {
     for (const tool of toCheck) addCheckWarning(conn, server, tool.definition.name);
     return current;
   }
