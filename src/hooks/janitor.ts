@@ -108,6 +108,7 @@ export async function runJanitors(
   for (const use of approved) {
     throwIfAborted(opts.signal);
     const name = use.hook.item.name;
+    let ranHash = use.hash;
     try {
       const result = await launcher.run(use.hook.item, {
         sessionId: event.session,
@@ -116,15 +117,8 @@ export async function runJanitors(
         ...(opts.signal ? { signal: opts.signal } : {}),
         input: payload,
       });
-      if (opts.signal?.aborted) {
-        results.push({
-          name,
-          hash: result.hash,
-          ok: false,
-          detail: failureDetail(name, abortError(opts.signal)).detail,
-        });
-        throw abortError(opts.signal);
-      }
+      ranHash = result.hash;
+      if (opts.signal?.aborted) throw abortError(opts.signal);
       if (result.hash !== use.hash) {
         results.push({
           name,
@@ -141,7 +135,7 @@ export async function runJanitors(
         const outputFile = failure.output.length > 0 ? saveHookOutput(opts.stateDir, "janitor", name, failure.output) : null;
         results.push({
           name,
-          hash: use.hash,
+          hash: ranHash,
           ok: false,
           detail: failure.detail,
           ...(outputFile ? { outputFile } : {}),
