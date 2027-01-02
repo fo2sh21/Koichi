@@ -341,17 +341,11 @@ export async function listSessions(
   connection: DaemonConnection,
   input: { projectRoot?: string; limit?: number },
 ): Promise<{ sessions: Record<string, unknown>[] }> {
-  if (input.projectRoot === undefined) {
-    const res = await connection.request<{ sessions: Record<string, unknown>[] }>("sessions.list", {
-      ...(input.limit !== undefined ? { limit: input.limit } : {}),
-    });
-    return { sessions: res.sessions };
-  }
-  const want = resolve(input.projectRoot);
+  const want = input.projectRoot === undefined ? undefined : resolve(input.projectRoot);
   const same = (a: unknown): boolean => {
     if (typeof a !== "string") return false;
     const have = resolve(a);
-    return process.platform === "win32" ? have.toLowerCase() === want.toLowerCase() : have === want;
+    return process.platform === "win32" ? have.toLowerCase() === want!.toLowerCase() : have === want;
   };
   const wantCount = input.limit ?? 100;
   const matches: Record<string, unknown>[] = [];
@@ -362,7 +356,7 @@ export async function listSessions(
       ...(before !== undefined ? { before } : {}),
     });
     for (const row of res.sessions) {
-      if (same(row["projectRoot"])) matches.push(row);
+      if (want === undefined || same(row["projectRoot"])) matches.push(row);
       if (matches.length >= wantCount) return { sessions: matches };
     }
     if (res.next === undefined) return { sessions: matches };
