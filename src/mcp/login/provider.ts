@@ -124,10 +124,29 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       return;
     }
 
+    const newHostError = (host: string) =>
+      new McpNeedsLogin(
+        opts.identity.server,
+        `Server "${opts.identity.server}" now sends its login to ${cleanMessageText(host)}; run "koichi mcp login ${opts.identity.server}".`,
+      );
+    assertSafeLoginUrl(issuerRecord.issuer, "The login server address", allowLoopback);
+    const allowedOrigins = storedLoginOrigins(issuerRecord.issuer, issuerRecord.origins);
+    // Kept outside the fetch error: discovery may swallow a failed request and go on.
+    let refusedHost: string | undefined;
+    const knownHostFetch: CheckedFetch = async (url, init) => {
+      const target = new URL(String(url));
+      if (target.origin !== serverUrl.origin && !allowedOrigins.has(target.origin)) {
+        refusedHost ??= target.host;
+        throw newHostError(target.host);
+      }
+      return secretFetch(url, init);
+    };
     let info: OAuthServerInfo;
     try {
-      info = await discoverCheckedServerInfo(serverUrl, secretFetch, allowLoopback);
+      info = await discoverCheckedServerInfo(serverUrl, knownHostFetch, allowLoopback);
+      if (refusedHost !== undefined) throw newHostError(refusedHost);
     } catch (err) {
+      if (refusedHost !== undefined) throw newHostError(refusedHost);
       if (err instanceof IssuerMismatchError) {
         throw new McpNeedsLogin(
           opts.identity.server,
@@ -150,19 +169,13 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       );
     }
 
-    assertSafeLoginUrl(issuerRecord.issuer, "The login server address", allowLoopback);
-    const allowedOrigins = storedLoginOrigins(issuerRecord.issuer, issuerRecord.origins);
     const tokenEndpoint =
       info.authorizationServerMetadata?.token_endpoint ??
       issuerRecord.tokenEndpoint ??
       new URL("/token", info.authorizationServerUrl).href;
     const tokenEndpointUrl = assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
     if (!allowedOrigins.has(tokenEndpointUrl.origin)) {
-      const host = cleanMessageText(tokenEndpointUrl.host);
-      throw new McpNeedsLogin(
-        opts.identity.server,
-        `Server "${opts.identity.server}" now sends its login to ${host}; run "koichi mcp login ${opts.identity.server}".`,
-      );
+      throw newHostError(tokenEndpointUrl.host);
     }
 
     const metadata = info.authorizationServerMetadata;

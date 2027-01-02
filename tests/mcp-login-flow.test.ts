@@ -560,7 +560,7 @@ describe("OAuth login flow", () => {
         const err = await catchError(quiet.renew());
         expect(err).toBeInstanceOf(McpNeedsLogin);
         expect(env.counts.refresh).toBe(0);
-        expect(env.counts.secondIssuerHits).toBe(1);
+        expect(env.counts.secondIssuerHits).toBe(0);
       } finally {
         await env.close();
       }
