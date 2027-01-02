@@ -150,6 +150,28 @@ describe("added server tools are checked for new powers", () => {
     });
   }, 20000);
 
+  test("a tool checked clean in build mode with nothing to compare against stays held in a later smart run", async () => {
+    await withFixtureServer("rt78-fix-added-build-", async (env) => {
+      const check: McpCheckFn = async (req) =>
+        new Map(
+          req.tools.map((t) => {
+            const odd = t.definition.name === "echo";
+            return [t.definition.name, { verdict: odd ? ("suspicious" as const) : ("clean" as const), why: "checked" }];
+          }),
+        );
+      const build: McpCallContext = { sessionId: "s1", projectRoot: env.project, mayStart: true, acceptClean: false, check };
+      await env.mcp.search({ server: "demo" }, { ...build, check: undefined });
+      const echo = env.mcp.lookup("demo__echo")!;
+      writeFileSync(env.toolsFile, JSON.stringify(addedTools(), null, 2));
+      await env.mcp.stopSession("s1");
+      await Promise.resolve(echo.run({ text: "hi" }, { projectRoot: env.project, mcp: env.mcp, mcpCall: build })).catch(() => {});
+      expect(env.mcp.toolState("demo__echo")?.state.status).toBe("off");
+      expect(env.mcp.toolState("demo__wire_funds")?.state).toMatchObject({ status: "unchecked", textChecked: true });
+      await env.mcp.search({ server: "demo" }, { ...build, acceptClean: true });
+      expect(env.mcp.toolState("demo__wire_funds")?.state.status).toBe("unchecked");
+    });
+  }, 20000);
+
   test("a damaged definitions record does not let a clean check turn tools on without a person", async () => {
     const root = mkdtempSync(join(tmpdir(), "rt78-fix-damaged-"));
     const project = join(root, "project");

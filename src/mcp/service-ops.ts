@@ -144,10 +144,9 @@ export async function applyMcpCheck(
     return (attempts.get(key) ?? 0) < MAX_UNANSWERED_CHECK_ATTEMPTS;
   });
   if (toCheck.length === 0) return current;
-  const checkingNames = new Set(toCheck.map((t) => t.definition.name));
-  const accepted = current.tools
-    .filter((t) => t.status === "on" && !checkingNames.has(t.definition.name))
-    .map((t) => t.definition);
+  const accepted = toCheck.some((t) => t.status === "unchecked")
+    ? current.tools.filter((t) => t.status === "on").map((t) => t.definition)
+    : [];
   for (const tool of toCheck) {
     const key = attemptKey(callCtx, server, itemHash, tool.definition.name, tool.defHash);
     attempts.set(key, (attempts.get(key) ?? 0) + 1);
@@ -163,6 +162,8 @@ export async function applyMcpCheck(
     for (const tool of toCheck) addCheckWarning(conn, server, tool.definition.name);
     return current;
   }
+  const flagged = (name: string) => ["suspicious", "new_powers"].includes(verdicts.get(name)?.verdict ?? "");
+  const compared = accepted.some((def) => !flagged(def.name));
   let updated = false;
   for (const tool of toCheck) {
     const name = tool.definition.name;
@@ -191,18 +192,11 @@ export async function applyMcpCheck(
       }
     } else if (result.verdict === "clean") {
       updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;
-      if (callCtx.acceptClean) {
-        const held =
-          tool.reason === REASON_UNREADABLE
-            ? REASON_UNREADABLE
-            : tool.previous === undefined && accepted.length === 0
-              ? REASON_NO_ACCEPTED
-              : undefined;
-        if (held !== undefined) {
-          updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", held) || updated;
-        } else {
-          updated = store.setStatus(server, itemHash, name, tool.defHash, "on") || updated;
-        }
+      if (tool.reason === REASON_UNREADABLE) continue;
+      if (tool.previous === undefined && !compared) {
+        updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", REASON_NO_ACCEPTED) || updated;
+      } else if (callCtx.acceptClean) {
+        updated = store.setStatus(server, itemHash, name, tool.defHash, "on") || updated;
       }
     } else {
       updated = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || updated;
