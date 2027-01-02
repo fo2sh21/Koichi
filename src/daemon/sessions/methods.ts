@@ -6,7 +6,7 @@ import { actingProgram } from "../../core/person.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
-import { isInsideProjects, canonicalProjectDir, sameProjectRoot } from "../project-access.ts";
+import { isInsideProjects, canonicalProjectDir, canonicalProjectRoot } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { hasActiveSettleJanitor, stopSessionHookWork, stopSessionSettleJanitor, waitProjectSettleJanitors, waitSessionSettling } from "./hook-turns.ts";
@@ -146,13 +146,20 @@ export async function handleSessionMethod(
     }
     const projects = ctx.client?.projects;
     const limited = projects !== undefined && projects.length > 0;
+    const wanted = p.projectRoot === undefined ? undefined : canonicalProjectRoot(p.projectRoot) ?? resolve(p.projectRoot);
+    const rowMatches = new Map<string, boolean>();
     const match =
       p.projectRoot === undefined && !limited
         ? undefined
         : (raw: string): boolean => {
             const root = unscrubHomeDir(raw);
-            if (p.projectRoot !== undefined && !sameProjectRoot(root, p.projectRoot)) return false;
-            return !limited || isInsideProjects(root, projects);
+            const cached = rowMatches.get(root);
+            if (cached !== undefined) return cached;
+            const canonical = canonicalProjectRoot(root) ?? resolve(root);
+            const matched =
+              (wanted === undefined || norm(canonical) === norm(wanted)) && (!limited || isInsideProjects(root, projects));
+            rowMatches.set(root, matched);
+            return matched;
           };
     const listed = opts.sessions.list({
       ...(p.archived !== undefined ? { archived: p.archived } : {}),

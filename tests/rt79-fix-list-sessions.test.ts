@@ -1,18 +1,20 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { connectLocal } from "../src/client/index.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { loadProgramCredential } from "../src/daemon/auth/program-credential.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { runConnectCommand } from "../src/runtime/connect-cmd.ts";
 import { DaemonConnection } from "../src/runtime/mcp-serve/daemon.ts";
+import { listSessions } from "../src/runtime/mcp-serve/session-tools.ts";
 import { createKoichiMcpServer } from "../src/runtime/mcp-serve/tools.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
+import * as pathsModule from "../src/tools/paths.ts";
 import { scripted } from "./scripted-provider.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -204,4 +206,39 @@ test("list_sessions with a projectRoot outside the program's projects is refused
   };
   expect(res.isError).toBe(true);
   expect(res.content?.[0]?.text ?? "").toContain(`project root ${s.other} is outside this client's projects`);
+});
+
+test("list_sessions resolves a relative projectRoot before sending it", async () => {
+  const seen: { method: string; params: Record<string, unknown> }[] = [];
+  const connection = {
+    async request(method: string, params: Record<string, unknown>) {
+      seen.push({ method, params });
+      return { sessions: [] };
+    },
+  } as unknown as DaemonConnection;
+  await listSessions(connection, { projectRoot: "." });
+  expect(seen).toHaveLength(1);
+  expect(seen[0]!.method).toBe("sessions.list");
+  expect(seen[0]!.params.projectRoot).toBe(resolve("."));
+});
+
+test("sessions.list canonicalizes the wanted folder and each distinct row folder once", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) await s.create(s.root);
+  for (let i = 0; i < 2; i++) await s.create(s.other);
+  const original = pathsModule.rootRealOf;
+  let calls = 0;
+  const spy = spyOn(pathsModule, "rootRealOf").mockImplementation((path: string) => {
+    calls++;
+    return original(path);
+  });
+  try {
+    const res = await s.human.request<{ sessions: { sessionId: string }[] }>("sessions.list", {
+      projectRoot: s.root,
+    });
+    expect(res.sessions).toHaveLength(3);
+    expect(calls).toBeLessThanOrEqual(3);
+  } finally {
+    spy.mockRestore();
+  }
 });

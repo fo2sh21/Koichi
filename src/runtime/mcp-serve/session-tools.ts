@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { DaemonConnection, SessionTracker } from "./daemon.ts";
 import { turnChecks, type Checks } from "./checks.ts";
 import { currentRunState, heldRunState, listHeld, toHeldView, type HeldView } from "./held.ts";
@@ -340,12 +341,13 @@ export async function listSessions(
   connection: DaemonConnection,
   input: { projectRoot?: string; limit?: number },
 ): Promise<{ sessions: Record<string, unknown>[] }> {
+  const projectRoot = input.projectRoot === undefined ? undefined : resolve(input.projectRoot);
   const wantCount = input.limit ?? 100;
   const matches: Record<string, unknown>[] = [];
   let before: string | undefined;
   for (;;) {
     const res = await connection.request<{ sessions: Record<string, unknown>[]; next?: string }>("sessions.list", {
-      ...(input.projectRoot !== undefined ? { projectRoot: input.projectRoot } : {}),
+      ...(projectRoot !== undefined ? { projectRoot } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
       ...(before !== undefined ? { before } : {}),
     });
