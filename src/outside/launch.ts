@@ -189,13 +189,12 @@ export class OutsideLauncher {
     });
     proc = started.process;
     const hash = started.hash;
-    const codeHash = started.codeHash;
     const stdout = (): string => Buffer.concat(chunks).toString("utf8");
     const fail = (message: string, cause: RunFailureCause): OutsideRunError =>
       new OutsideRunError(message, { stdout: stdout(), stderrTail: proc.stderrTail(), cause });
     const checkStillApproved = (): void => {
       if (item.kind !== "hook") return;
-      const why = this.notApprovedReason(item, opts.projectRoot, hash, codeHash, item.definedIn.length > 0 && existsSync(item.definedIn));
+      const why = this.notApprovedReason(started);
       if (why !== null) throw fail(`${item.kind} ${item.name} stopped: ${why}`, "cancelled");
     };
     proc.ready();
@@ -232,7 +231,7 @@ export class OutsideLauncher {
     return { stdout: stdout(), hash };
   }
 
-  private spawnChecked(item: OutsideItem, opts: StartOptions): { process: OutsideProcess; hash: string; codeHash: string } {
+  private spawnChecked(item: OutsideItem, opts: StartOptions): Running {
     if (this.closed) throw new OutsideItemError("Koichi is shutting down");
     // From here to the start nothing may wait: what was checked is what starts.
     const seen = this.approvedNow(item, opts.projectRoot);
@@ -267,11 +266,10 @@ export class OutsideLauncher {
       trackDescendants: opts.trackDescendants === true,
       onOutput: opts.onOutput,
     });
-    const codeHash = seen.codeHash ?? seen.hash;
     const entry: Running = {
       item,
       hash: seen.hash,
-      codeHash,
+      codeHash: seen.codeHash ?? seen.hash,
       projectRoot: opts.projectRoot,
       configBacked: item.definedIn.length > 0 && existsSync(item.definedIn),
       sessionId: opts.sessionId,
@@ -289,7 +287,7 @@ export class OutsideLauncher {
       if (this.running.size === 0) this.stopRecheck();
     });
     this.startRecheck();
-    return { process: started, hash: seen.hash, codeHash };
+    return entry;
   }
 
   stopSession(sessionId: string): Promise<void> {
@@ -336,13 +334,7 @@ export class OutsideLauncher {
     }
   }
 
-  private notApprovedReason(
-    item: OutsideItem,
-    projectRoot: string,
-    hash: string,
-    codeHash: string,
-    configBacked: boolean,
-  ): string | null {
+  private notApprovedReason({ item, projectRoot, hash, codeHash, configBacked }: Running): string | null {
     try {
       if (item.kind !== "hook") {
         return this.opts.approvals.isApproved(item.kind, item.name, hash) ? null : "its approval was removed";
@@ -364,7 +356,7 @@ export class OutsideLauncher {
     if (this.recheck) return;
     this.recheck = setInterval(() => {
       for (const r of [...this.running]) {
-        const why = this.notApprovedReason(r.item, r.projectRoot, r.hash, r.codeHash, r.configBacked);
+        const why = this.notApprovedReason(r);
         if (why !== null) void r.process.stop(why);
       }
     }, this.opts.recheckMs ?? RECHECK_MS);

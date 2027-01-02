@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
+import { userConfigPathForState } from "../src/core/user-config-path.ts";
 import { isPidAlive } from "../src/core/state-dir.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
@@ -145,6 +146,54 @@ process.stdin.on("end", () => {
   while (!existsSync(ready) && Date.now() < deadline) await Bun.sleep(20);
   expect(existsSync(ready)).toBe(true);
   appendFileSync(script, "\n// changed during the check\n");
+  writeFileSync(go, "1");
+  const out = await running;
+  expect(existsSync(join(h.projectRoot, "a.txt"))).toBe(false);
+  const denied = out.events.filter((e) => e.kind === "tool.denied");
+  expect(denied).toHaveLength(1);
+  expect(JSON.parse(denied[0]!.payload)).toMatchObject({ refusedBy: "hook", hook: "guard", hookKind: "changed" });
+}, 20_000);
+
+test("a bodyguard whose settings file is deleted while it is checking refuses the call", async () => {
+  const h = makeHookHarness("lma-f7-cfgdel-");
+  harnesses.push(h);
+  const db = openLog(":memory:");
+  dbs.push(db);
+  const ready = join(h.base, "ready");
+  const go = join(h.base, "go");
+  const script = h.writeScript(
+    "guard.js",
+    `const fs = require("node:fs");
+let raw = "";
+process.stdin.on("data", (c) => { raw += c; });
+process.stdin.on("end", () => {
+  fs.writeFileSync(${JSON.stringify(ready)}, "1");
+  const start = Date.now();
+  while (!fs.existsSync(${JSON.stringify(go)}) && Date.now() - start < 12000) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  process.stdout.write(JSON.stringify({ decision: "allow" }) + "\\n");
+});`,
+  );
+  h.writeConfig({ guard: { job: "bodyguard", command: process.execPath, args: [script], timeoutSeconds: 15 } });
+  h.approveAll();
+  const hooks = h.openHooks();
+  const provider = scripted([
+    { proposals: [{ tool: "write_file", args: { path: "a.txt", content: "hi\n" } }] },
+    { finalAnswer: "done", stopReason: "completed" },
+  ]);
+  const running = runGraph(db, "r-bg", buildReActGraph({ id: "t", tier: "direct", prompt: "go" }), {
+    mode: "build",
+    attended: true,
+    projectRoot: h.projectRoot,
+    stateDir: h.stateDir,
+    registry: defaultRegistry(),
+    provider,
+    model: "stub",
+    hooks,
+  });
+  const deadline = Date.now() + 5_000;
+  while (!existsSync(ready) && Date.now() < deadline) await Bun.sleep(20);
+  expect(existsSync(ready)).toBe(true);
+  rmSync(userConfigPathForState(h.stateDir));
   writeFileSync(go, "1");
   const out = await running;
   expect(existsSync(join(h.projectRoot, "a.txt"))).toBe(false);
