@@ -10,7 +10,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { McpNeedsLogin, type CheckedFetch, type KeychainStore, type McpLogin } from "../link.ts";
 import { loginIdentityKey, type LoginIdentity, type LoginIssuerRecord } from "./identity.ts";
-import { requireKeychain } from "./keychain.ts";
+import { NoKeychainError, requireKeychain } from "./keychain.ts";
 import {
   clearCurrentIssuer,
   discoverCheckedServerInfo,
@@ -292,7 +292,15 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
   };
 
   const access = async (): Promise<string | undefined> => {
-    const record = await loadCache();
+    let record: LoginIssuerRecord | undefined;
+    try {
+      record = await loadCache();
+    } catch (err) {
+      // A server may need no login at all. One that does answers 401, and renew() then reports the missing keychain.
+      if (!(err instanceof NoKeychainError) || cached) throw err;
+      lastReadAt = now();
+      return undefined;
+    }
     if (!record?.tokens?.access_token) return undefined;
     if (
       record.expiresAt !== undefined &&
