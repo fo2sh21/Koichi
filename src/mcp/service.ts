@@ -418,7 +418,17 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       };
     },
 
-    search: (args, callCtx) => searchMcpServers({ config, entries, store, conn, shownGuides, args, callCtx }),
+    search: (args, callCtx) =>
+      searchMcpServers({
+        config,
+        entries,
+        store,
+        conn,
+        shownGuides,
+        args,
+        callCtx,
+        ...(opts.checkServer ? { checkServer: opts.checkServer } : {}),
+      }),
 
     toolState(finalName) {
       const split = splitMcpToolName(finalName);

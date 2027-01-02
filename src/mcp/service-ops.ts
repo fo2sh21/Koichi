@@ -301,8 +301,9 @@ export async function searchMcpServers(input: {
   shownGuides: Map<string, Set<string>>;
   args: { query?: string; server?: string };
   callCtx: McpCallContext;
+  checkServer?: McpServerCheck;
 }): Promise<string> {
-  const { config, entries, store, conn, shownGuides, args, callCtx } = input;
+  const { config, entries, store, conn, shownGuides, args, callCtx, checkServer } = input;
   const serverFilter = typeof args?.server === "string" && args.server.trim().length > 0 ? args.server.trim() : undefined;
   const notes: string[] = [];
   const rememberedList: McpRemembered[] = [];
@@ -314,6 +315,11 @@ export async function searchMcpServers(input: {
         .map((s) => s.item.name);
       const safe = shortMcpError(serverFilter);
       return known.length > 0 ? `Unknown server "${safe}". Available servers: ${known.join(", ")}.` : `Unknown server "${safe}".`;
+    }
+    const checked = checkServer?.(serverFilter);
+    if (checked && !checked.ok) {
+      await conn.stopServer(serverFilter);
+      return checked.reason;
     }
     const hash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
     if (!hash) return needsApprovalMessage(entry.item.name, callCtx);
@@ -333,6 +339,12 @@ export async function searchMcpServers(input: {
   } else {
     const toStart: McpServerEntry[] = [];
     for (const entry of config.servers) {
+      const checked = checkServer?.(entry.item.name);
+      if (checked && !checked.ok) {
+        await conn.stopServer(entry.item.name);
+        notes.push(`- ${entry.item.name}: ${checked.reason}`);
+        continue;
+      }
       const hash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
       if (!hash) {
         notes.push(`- ${needsApprovalNote(entry.item.name, callCtx)}`);

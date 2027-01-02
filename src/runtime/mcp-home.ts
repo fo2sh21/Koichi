@@ -1,7 +1,5 @@
-import { statSync } from "node:fs";
-import { join } from "node:path";
-import { isMcpEntryApproved, loadMcpServers, registerMcpConfigSecrets } from "../config/mcp.ts";
-import { APP_DIR } from "../core/app-name.ts";
+import { isFolderTrusted } from "../config/folder-trust.ts";
+import { isMcpEntryApproved, loadMcpServers, registerMcpConfigSecrets, type McpLayerErrors } from "../config/mcp.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
@@ -25,10 +23,18 @@ import {
   type McpSet,
 } from "../mcp/types.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
-import type { OutsideItem } from "../outside/item.ts";
+import type { OutsideItem, OutsideLayer } from "../outside/item.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import { TOOLSETS } from "../tools/toolsets.ts";
+import {
+  createMcpConfigWatch,
+  entryFingerprint,
+  fingerprintsOf,
+  layerReadError,
+  sortMcpServers,
+  type McpWatchSnapshot,
+} from "./mcp-config-watch.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
 export interface OpenMcpSetOptions extends McpWiringOverrides {
@@ -53,7 +59,7 @@ export interface SessionMcp extends McpService {
 export function loadMcpConfigForProject(
   stateDir: string,
   projectRoot: string,
-  opts?: { userPath?: string; warnings?: string[]; readErrors?: string[] },
+  opts?: { userPath?: string; warnings?: string[]; readErrors?: string[]; layerErrors?: McpLayerErrors },
 ): McpConfig {
   const warnings = opts?.warnings ?? [];
   return loadMcpServers({
@@ -62,6 +68,7 @@ export function loadMcpConfigForProject(
     stateDir,
     warnings,
     ...(opts?.readErrors ? { readErrors: opts.readErrors } : {}),
+    ...(opts?.layerErrors ? { layerErrors: opts.layerErrors } : {}),
   });
 }
 
@@ -109,20 +116,36 @@ export function reportMcpWarnings(mcp: object | undefined, onWarning?: (message:
 export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | undefined {
   const warnings = opts.warnings ?? [];
   const userPath = opts.userPath ?? cliUserConfigPath(opts.stateDir);
+  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath });
+  const layerErrors: McpLayerErrors = {};
   const config = loadMcpConfigForProject(opts.stateDir, opts.projectRoot, {
     userPath,
     warnings,
+    layerErrors,
   });
   reportMcpMessages(warnings, config, opts.onWarning);
   if (config.servers.length === 0) return undefined;
-  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath, initial: config });
+  watch.seed(config, layerErrors);
   const expected = fingerprintsOf(config);
+  const layers = new Map(config.servers.map((entry) => [entry.item.name, entry.item.layer]));
+  let sawTrusted = isFolderTrusted(opts.stateDir, opts.projectRoot);
   const checkServer = (server: string) => {
-    const snapshot = watch();
-    if (!snapshot.ok) return { ok: false as const, reason: serverSettingsUnreadable(server) };
+    const snapshot = watch.snapshot();
+    if (snapshot.trusted) sawTrusted = true;
+    const layer = layers.get(server) ?? snapshot.config.servers.find((entry) => entry.item.name === server)?.item.layer;
+    if (sawTrusted && !snapshot.trusted && layer !== "user") {
+      return { ok: false as const, reason: serverFolderUntrusted(server, true) };
+    }
+    if (layer !== undefined) {
+      if (layerReadError(snapshot.layerErrors, layer) !== null) {
+        return { ok: false as const, reason: serverSettingsUnreadable(server, true) };
+      }
+    } else if (Object.values(snapshot.layerErrors).some((message) => message !== undefined)) {
+      return { ok: false as const, reason: serverSettingsUnreadable(server, true) };
+    }
     const expectedFp = expected.get(server);
     if (expectedFp !== undefined && snapshot.fingerprints.get(server) === expectedFp) return { ok: true as const };
-    return { ok: false as const, reason: serverSettingsChanged(server) };
+    return { ok: false as const, reason: serverSettingsChanged(server, true) };
   };
   const approvals = opts.approvals ?? new OutsideApprovals(opts.stateDir);
   // Each MCP set owns its launcher so closing one run never stops another run's servers.
@@ -143,83 +166,22 @@ export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | unde
   });
 }
 
-function entryFingerprint(entry: McpServerEntry): string {
-  const { item } = entry;
-  return JSON.stringify({
-    layer: item.layer,
-    definedIn: item.definedIn,
-    projectRoot: item.projectRoot ?? null,
-    run: item.run,
-    env: item.env,
-    headers: item.headers,
-    settings: item.settings,
-  });
+function serverSettingsChanged(server: string, newRunNeeded: boolean): string {
+  return newRunNeeded
+    ? `Server "${server}" settings changed; start a new run, then search for the tool again.`
+    : `Server "${server}" settings changed; search for the tool again.`;
 }
 
-function serverSettingsChanged(server: string): string {
-  return `Server "${server}" settings changed; search for the tool again.`;
+function serverSettingsUnreadable(server: string, newRunNeeded: boolean): string {
+  return newRunNeeded
+    ? `Server "${server}" settings could not be read; start a new run, then search for the tool again.`
+    : `Server "${server}" settings could not be read; search for the tool again.`;
 }
 
-function serverSettingsUnreadable(server: string): string {
-  return `Server "${server}" settings could not be read; search for the tool again.`;
-}
-
-function fingerprintsOf(config: McpConfig): Map<string, string> {
-  return new Map(config.servers.map((entry) => [entry.item.name, entryFingerprint(entry)]));
-}
-
-type ConfigWatchResult =
-  | { ok: true; config: McpConfig; fingerprints: Map<string, string> }
-  | { ok: false; reason: string };
-
-function configFileSignature(stateDir: string, projectRoot: string, userPath: string): string {
-  const paths = [
-    userPath,
-    join(projectRoot, APP_DIR, "config.local.json"),
-    join(projectRoot, APP_DIR, "config.json"),
-  ];
-  return paths
-    .map((path) => {
-      try {
-        const stat = statSync(path, { bigint: true });
-        return `${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}:${stat.ino}`;
-      } catch (err) {
-        return `missing:${String((err as { code?: unknown } | null)?.code ?? "")}`;
-      }
-    })
-    .join("|");
-}
-
-function createMcpConfigWatch(input: {
-  stateDir: string;
-  projectRoot: string;
-  userPath: string;
-  initial: McpConfig;
-}): () => ConfigWatchResult {
-  let lastSignature = configFileSignature(input.stateDir, input.projectRoot, input.userPath);
-  let cached: ConfigWatchResult = { ok: true, config: input.initial, fingerprints: fingerprintsOf(input.initial) };
-  return () => {
-    const signature = configFileSignature(input.stateDir, input.projectRoot, input.userPath);
-    if (signature === lastSignature) return cached;
-    const warnings: string[] = [];
-    const readErrors: string[] = [];
-    let config: McpConfig | null = null;
-    try {
-      config = loadMcpConfigForProject(input.stateDir, input.projectRoot, {
-        userPath: input.userPath,
-        warnings,
-        readErrors,
-      });
-    } catch (err) {
-      readErrors.push(err instanceof Error ? err.message : String(err));
-    }
-    lastSignature = signature;
-    cached =
-      config !== null && readErrors.length === 0
-        ? { ok: true, config, fingerprints: fingerprintsOf(config) }
-        : { ok: false, reason: readErrors[0] ?? "could not read the MCP config" };
-    return cached;
-  };
+function serverFolderUntrusted(server: string, newRunNeeded: boolean): string {
+  return newRunNeeded
+    ? `Server "${server}" cannot be used because the project folder is no longer trusted; start a new run.`
+    : `Server "${server}" cannot be used because the project folder is no longer trusted; search for the tool again.`;
 }
 
 function builtinToolNames(): Set<string> {
@@ -258,15 +220,38 @@ export function createSessionMcp(opts: McpWiringOverrides & {
   let cachedBuiltins: Set<string> | undefined;
   let syncImpl: ((config: McpConfig) => boolean) | undefined;
   const userPath = opts.userPath ?? cliUserConfigPath(opts.stateDir);
-  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath, initial: opts.config });
+  const watch = createMcpConfigWatch({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath });
+  let sawTrusted = isFolderTrusted(opts.stateDir, opts.projectRoot);
+  const configForSnapshot = (snapshot: McpWatchSnapshot): McpConfig => {
+    const inSnapshot = new Set(snapshot.config.servers.map((entry) => entry.item.name));
+    const preserved: McpServerEntry[] = [];
+    for (const slot of slots.values()) {
+      if (inSnapshot.has(slot.entry.item.name)) continue;
+      if (layerReadError(snapshot.layerErrors, slot.entry.item.layer) !== null) preserved.push(slot.entry);
+    }
+    if (preserved.length === 0) return snapshot.config;
+    return { ...snapshot.config, servers: sortMcpServers([...snapshot.config.servers, ...preserved]) };
+  };
+  const serverBlockReason = (snapshot: McpWatchSnapshot, server: string, layer: OutsideLayer | undefined): string | null => {
+    if (sawTrusted && !snapshot.trusted && layer !== "user") return serverFolderUntrusted(server, false);
+    if (layer !== undefined) {
+      if (layerReadError(snapshot.layerErrors, layer) !== null) return serverSettingsUnreadable(server, false);
+    } else if (Object.values(snapshot.layerErrors).some((message) => message !== undefined)) {
+      return serverSettingsUnreadable(server, false);
+    }
+    return null;
+  };
   const checkServer = (server: string) => {
-    const snapshot = watch();
-    if (!snapshot.ok) return { ok: false as const, reason: serverSettingsUnreadable(server) };
+    const snapshot = watch.snapshot();
+    if (snapshot.trusted) sawTrusted = true;
     const slot = slots.get(server);
+    const layer = slot?.entry.item.layer ?? snapshot.config.servers.find((entry) => entry.item.name === server)?.item.layer;
+    const blocked = serverBlockReason(snapshot, server, layer);
+    if (blocked !== null) return { ok: false as const, reason: blocked };
     const fresh = snapshot.fingerprints.get(server);
     if (slot && fresh !== undefined && slot.fingerprint === fresh) return { ok: true as const };
-    syncImpl?.(snapshot.config);
-    return { ok: false as const, reason: serverSettingsChanged(server) };
+    syncImpl?.(configForSnapshot(snapshot));
+    return { ok: false as const, reason: serverSettingsChanged(server, false) };
   };
 
   const getBuiltins = (): Set<string> => (cachedBuiltins ??= builtinToolNames());
@@ -299,7 +284,7 @@ export function createSessionMcp(opts: McpWiringOverrides & {
     };
   };
 
-  const sync = (config: McpConfig): boolean => {
+  const applySync = (config: McpConfig): boolean => {
     if (closed) return false;
     const source = opts.env ?? process.env;
     registerMcpConfigSecrets(config, source, (entry) =>
@@ -329,9 +314,14 @@ export function createSessionMcp(opts: McpWiringOverrides & {
     showInFull = [...config.showInFull];
     return order.length > 0;
   };
-  syncImpl = sync;
+  const sync = (config: McpConfig): boolean => {
+    if (closed) return false;
+    watch.accept(config);
+    return applySync(config);
+  };
+  syncImpl = applySync;
 
-  sync(opts.config);
+  applySync(opts.config);
 
   const orderedSlots = (): ServerSlot[] =>
     order.map((name) => slots.get(name)).filter((s): s is ServerSlot => s !== undefined);
@@ -445,27 +435,52 @@ export function createSessionMcp(opts: McpWiringOverrides & {
     },
 
     async search(args, callCtx) {
+      const snapshot = watch.snapshot();
+      if (snapshot.trusted) sawTrusted = true;
+      if (!closed) applySync(configForSnapshot(snapshot));
+      const blockedFor = (slot: ServerSlot): string | null => {
+        if (sawTrusted && !snapshot.trusted && slot.entry.item.layer !== "user") {
+          return serverFolderUntrusted(slot.entry.item.name, false);
+        }
+        if (layerReadError(snapshot.layerErrors, slot.entry.item.layer) !== null) {
+          return serverSettingsUnreadable(slot.entry.item.name, false);
+        }
+        return null;
+      };
       const serverFilter = typeof args?.server === "string" && args.server.trim().length > 0 ? args.server.trim() : undefined;
       if (serverFilter !== undefined) {
         const slot = slots.get(serverFilter);
-        if (slot) return slot.service.search(args, callCtx);
+        if (slot) {
+          const blocked = blockedFor(slot);
+          if (blocked !== null) return blocked;
+          return slot.service.search(args, callCtx);
+        }
         const known = orderedSlots()
-          .filter((s) => s.service.promptServers().length > 0)
+          .filter((s) => s.service.promptServers().length > 0 && blockedFor(s) === null)
           .map((s) => s.entry.item.name);
         const safe = shortMcpError(serverFilter);
         return known.length > 0 ? `Unknown server "${safe}". Available servers: ${known.join(", ")}.` : `Unknown server "${safe}".`;
       }
-      const list = orderedSlots();
-      if (list.length === 1) return list[0]!.service.search(args, callCtx);
-      const results = new Array<string>(list.length).fill("");
-      await runWithLimit(list.map((slot, index) => ({ slot, index })), MAX_CONCURRENT_STARTS, async ({ slot, index }) => {
+      const excluded: string[] = [];
+      const searchable: ServerSlot[] = [];
+      for (const slot of orderedSlots()) {
+        const blocked = blockedFor(slot);
+        if (blocked !== null) excluded.push(`- ${slot.entry.item.name}: ${blocked}`);
+        else searchable.push(slot);
+      }
+      if (searchable.length === 1 && excluded.length === 0) return searchable[0]!.service.search(args, callCtx);
+      if (searchable.length === 0) return excluded.join("\n");
+      const results = new Array<string>(searchable.length).fill("");
+      await runWithLimit(searchable.map((slot, index) => ({ slot, index })), MAX_CONCURRENT_STARTS, async ({ slot, index }) => {
         try {
           results[index] = await slot.service.search({ query: args?.query }, callCtx);
         } catch (err) {
           results[index] = `- ${slot.entry.item.name}: could not be listed (${shortMcpError(err)})`;
         }
       });
-      return results.filter((part) => part.trim().length > 0).join("\n\n");
+      const parts = results.filter((part) => part.trim().length > 0);
+      if (excluded.length > 0) parts.push(excluded.join("\n"));
+      return parts.join("\n\n");
     },
 
     toolState(finalName) {
