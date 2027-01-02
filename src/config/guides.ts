@@ -65,7 +65,14 @@ export function parseGuidesConfig(path: string, raw: unknown, warnings: string[]
       }
       args = [...(rawArgs as string[])];
     }
-    out[name] = { description, command, args };
+    const guide = { description, command, args };
+    try {
+      guideOutsideItem(name, guide, path);
+    } catch (e) {
+      warnings.push(`operator config ${path}: guides.${name} ignored: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    out[name] = guide;
   }
   return out;
 }

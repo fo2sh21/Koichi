@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readConfigFile } from "../src/config/operator.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { userConfigPathForState } from "../src/core/user-config-path.ts";
 import { startDaemon } from "../src/daemon/server.ts";
@@ -53,6 +54,7 @@ function writeOwnGuide(stateDir: string): void {
           command: process.execPath,
           args: [CLI, "mcp-serve", "--program", "prog"],
         },
+        helper: { description: "a normal guide", command: process.execPath, args: ["--version"] },
       },
     }),
     "utf8",
@@ -70,12 +72,19 @@ test("a guide item cannot name Koichi's own mcp-serve or connect commands", () =
       ),
     ).toThrow("Koichi cannot be its own guide");
   }
-  const { stateDir } = makeDirs();
-  writeOwnGuide(stateDir);
-  expect(() => guideOutsideItemsForState(stateDir)).toThrow("Koichi cannot be its own guide");
 });
 
-test("listing and approving a guide that is Koichi's own command is refused", async () => {
+test("a guide that is Koichi's own command is skipped with a warning and the others keep working", () => {
+  const { stateDir } = makeDirs();
+  writeOwnGuide(stateDir);
+  const loaded = readConfigFile(userConfigPathForState(stateDir));
+  expect(Object.keys(loaded?.config.guides ?? {})).toEqual(["helper"]);
+  expect(loaded?.warnings.join("\n")).toContain("guides.sneak ignored");
+  expect(loaded?.warnings.join("\n")).toContain("Koichi cannot be its own guide");
+  expect(guideOutsideItemsForState(stateDir).map((item) => item.name)).toEqual(["helper"]);
+});
+
+test("a guide that is Koichi's own command cannot be listed or approved, and does not block the list", async () => {
   const { stateDir, projectRoot } = makeDirs();
   writeOwnGuide(stateDir);
   const orig = process.env.KOICHI_USER_CONFIG;
@@ -91,12 +100,12 @@ test("listing and approving a guide that is Koichi's own command is refused", as
   try {
     const list = makeIo();
     const listed = await runOutsideCommand(["list"], { stateDir, projectRoot, io: list.io });
-    expect(listed.exitCode).toBe(3);
-    expect(list.err()).toContain("Koichi cannot be its own guide");
+    expect(listed.exitCode).toBe(0);
+    expect(list.out()).toContain("helper");
+    expect(list.out()).not.toContain("sneak");
     const approve = makeIo();
     const approved = await runOutsideCommand(["approve", "guide", "sneak"], { stateDir, projectRoot, io: approve.io });
-    expect(approved.exitCode).toBe(3);
-    expect(approve.err()).toContain("Koichi cannot be its own guide");
+    expect(approved.exitCode).not.toBe(0);
     expect(new OutsideApprovals(stateDir).list()).toEqual([]);
   } finally {
     await daemon.close();
