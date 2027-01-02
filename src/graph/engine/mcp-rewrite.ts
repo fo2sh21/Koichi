@@ -26,7 +26,7 @@ export function rewriteMcpProposal(
   }
   if (
     proposal.tool !== MCP_SEARCH_TOOL &&
-    !registry.tools.has(proposal.tool) &&
+    (!registry.tools.has(proposal.tool) || registry.tools.get(proposal.tool)?.mcp !== undefined) &&
     mcp.lookup(proposal.tool) !== undefined
   ) {
     const rewritten = mcp.rewrite({ tool: proposal.tool, arguments: proposal.args });
