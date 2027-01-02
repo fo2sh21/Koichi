@@ -21,7 +21,11 @@ export interface LogoutOfServerOptions {
   fetch: CheckedFetch;
   keychain: KeychainStore | null;
   stateDir: string;
+  say?: (message: string) => void;
 }
+
+export const UNCONFIRMED_LOGOUT_MESSAGE =
+  "The login server did not confirm the logout, so the login may stay valid there until it expires.";
 
 function parseStoredIssuerRecord(raw: unknown): LoginIssuerRecord | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -53,16 +57,16 @@ async function revokeBestEffort(
   record: LoginIssuerRecord,
   allowLoopback: boolean,
   attempted: Set<string>,
-): Promise<void> {
-  if (!record.revocationEndpoint) return;
+): Promise<boolean> {
+  if (!record.revocationEndpoint) return false;
   let endpoint: URL;
   try {
     assertSafeLoginUrl(record.issuer, "The login server address", allowLoopback);
     endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint", allowLoopback);
   } catch {
-    return;
+    return false;
   }
-  if (!storedLoginOrigins(record.issuer, record.origins).has(endpoint.origin)) return;
+  if (!storedLoginOrigins(record.issuer, record.origins).has(endpoint.origin)) return false;
   const clientId = record.client?.client_id;
   const targets: Array<{ token: string; hint: string }> = [];
   const picked = new Set<string>();
@@ -75,9 +79,10 @@ async function revokeBestEffort(
   if (access && !attempted.has(access) && !picked.has(access)) {
     targets.push({ token: access, hint: "access_token" });
   }
-  if (targets.length === 0) return;
+  if (targets.length === 0) return false;
   for (const target of targets) attempted.add(target.token);
 
+  let failed = false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
   timer.unref?.();
@@ -91,11 +96,17 @@ async function revokeBestEffort(
         body,
         signal: controller.signal,
       }).catch(() => undefined);
-      if (response?.body) await response.body.cancel().catch(() => {});
+      if (!response) {
+        failed = true;
+        continue;
+      }
+      if (response.status < 200 || response.status >= 300) failed = true;
+      if (response.body) await response.body.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
   }
+  return failed;
 }
 
 function loopbackAllowedFor(record: LoginIssuerRecord, fallback: boolean): boolean {
@@ -131,6 +142,7 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
   keyHashes.add(currentKeyHash);
 
   const revokedTokens = new Set<string>();
+  let revocationFailed = false;
   const results = await Promise.all(
     [...keyHashes].map(async (keyHash): Promise<KeyLogoutResult> => {
       const keyErrors: Error[] = [];
@@ -141,12 +153,16 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
         snapshotIssuer = snapshot.issuerRecord.issuer;
         const valid = parseStoredIssuerRecord(snapshot.issuerRecord);
         if (valid) {
-          await revokeBestEffort(
-            opts.fetch,
-            valid,
-            loopbackAllowedFor(valid, fallbackLoopback),
-            revokedTokens,
-          );
+          if (
+            await revokeBestEffort(
+              opts.fetch,
+              valid,
+              loopbackAllowedFor(valid, fallbackLoopback),
+              revokedTokens,
+            )
+          ) {
+            revocationFailed = true;
+          }
         }
       }
       try {
@@ -181,9 +197,13 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
               if (record) records.push(record);
             }
             await Promise.all(
-              records.map((record) =>
-                revokeBestEffort(opts.fetch, record, loopbackAllowedFor(record, fallbackLoopback), revokedTokens),
-              ),
+              records.map(async (record) => {
+                if (
+                  await revokeBestEffort(opts.fetch, record, loopbackAllowedFor(record, fallbackLoopback), revokedTokens)
+                ) {
+                  revocationFailed = true;
+                }
+              }),
             );
             let issuersGone = true;
             for (const hash of issuerHashes) {
@@ -234,6 +254,7 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<numbe
       }
     }
   }
+  if (revocationFailed) opts.say?.(UNCONFIRMED_LOGOUT_MESSAGE);
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new Error("Could not remove every saved login for this server.");
   return removed;

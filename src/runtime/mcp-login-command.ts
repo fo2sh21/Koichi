@@ -195,7 +195,16 @@ export async function mcpLogoutCommand(
   const fetchFor = opts.fetchFor ?? mcpFetchFor;
   try {
     const identity = mcpLoginIdentity(target!.entry);
-    const removed = await logoutOfServer({ identity, fetch: fetchFor(item), keychain, stateDir: opts.stateDir });
+    let unconfirmed: string | undefined;
+    const removed = await logoutOfServer({
+      identity,
+      fetch: fetchFor(item),
+      keychain,
+      stateDir: opts.stateDir,
+      say: (message) => {
+        unconfirmed = message;
+      },
+    });
     const cleanName = cleanMcpLine(item.name);
     io.stdout(
       removed === 0
@@ -204,6 +213,7 @@ export async function mcpLogoutCommand(
           ? `MCP server "${cleanName}" had a login; it was removed\n`
           : `MCP server "${cleanName}" had ${removed} logins; they were removed\n`,
     );
+    if (unconfirmed !== undefined) io.stdout(`${cleanMcpLine(unconfirmed)}\n`);
     return EXIT_CODES.SUCCESS;
   } catch (err) {
     return fail(io, scrubErrorMessage(err, `Could not log out of "${item.name}".`));

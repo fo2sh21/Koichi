@@ -81,7 +81,7 @@ The login is kept in this computer's system keychain under Koichi's MCP service,
 koichi mcp logout docs
 ```
 
-`koichi mcp logout` works without a terminal, also for a disabled or unapproved server, and says whether there was a login. It removes Koichi's stored login and asks the login server to revoke it when that is possible. It does not change your config.
+`koichi mcp logout` works without a terminal, also for a disabled or unapproved server, and says whether there was a login. It removes Koichi's stored login and asks the login server to revoke it when that is possible. It does not change your config. If the login server does not confirm the revocation, Koichi still removes the local login and says the login may stay valid there until it expires.
 
 A run never opens a browser and never asks you to log in. If a server needs a login during an attended run, a search or call result tells the model to have you run `koichi mcp login <server>`, and you see the same as a warning once per run. In an unattended run the server is skipped with a warning once per run, and the run continues. A skipped server does not hide the other servers' results.
 
