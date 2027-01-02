@@ -1,4 +1,5 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { InterruptedError } from "../../graph/engine/log-retry.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
@@ -178,6 +179,7 @@ export async function runReviewer(input: {
     used.costUsd += reply.costUsd;
     if (reply.parsed) break;
   }
+  if (input.signal?.aborted) throw new InterruptedError("interrupted while the reviewer checked this call");
   const model = reply?.model ?? reviewerModel;
   const parsed = reply?.parsed;
   if (!parsed) {

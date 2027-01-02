@@ -283,9 +283,22 @@ export async function dispatchSingleTool(
     });
   }
   if (!verdict.outsideItem) {
-    verdict = await reviewCall(rc, verdict, {
-      nodeId, tool: toolName, args: frozenArgs, calledDef, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
-    });
+    try {
+      verdict = await reviewCall(rc, verdict, {
+        nodeId, tool: toolName, args: frozenArgs, calledDef, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
+      });
+    } catch (e) {
+      if (e instanceof InterruptedError) {
+        const early = finishInterrupted(rc, e.message, proposalEventId);
+        return { result: { ok: false, error: e.message, earlyOutcome: early }, earlyReturn: early };
+      }
+      throw e;
+    }
+    if (rc.opts.signal?.aborted) {
+      const msg = "interrupted while the reviewer checked this call";
+      const early = finishInterrupted(rc, msg, proposalEventId);
+      return { result: { ok: false, error: msg, earlyOutcome: early }, earlyReturn: early };
+    }
   }
   if (verdict.verdict === "ask" && !verdict.outsideItem && calledDef?.mcp) {
     const info = opts.mcp?.toolState(toolName);
