@@ -9,6 +9,7 @@ import { SkillSearchIndex, type SimilarSkillPair } from "./index-search.ts";
 import { SkillSettingsStore } from "./settings-store.ts";
 import { matchesAnyPath } from "./skill-paths.ts";
 import {
+  canonicalSkillFile,
   computeSkillStatuses,
   isApprovedOrAuthored,
   isLiftableStatus,
@@ -61,7 +62,7 @@ export class SkillSet {
   private findWarnings: SkillWarning[] = [];
   private changeWarnings: SkillWarning[] = [];
   private runtimeWarnings: SkillWarning[] = [];
-  private shadowedSkills: { dir: string; reason: string }[] = [];
+  private shadowedSkills: { dir: string; reason: string; copyOf?: string }[] = [];
   private refusedFiles = new Map<string, string>();
   private sessionLifted = new Map<string, string>();
   private changedNeedCheck = new Set<string>();
@@ -125,13 +126,13 @@ export class SkillSet {
     this.recompute();
   }
 
-  private recompute(): void {
+  private applyStatuses(isApproved: (skill: Skill) => boolean): void {
     const computed = computeSkillStatuses({
       skills: this.skills,
       settingsStore: this.settingsStore,
       checkStore: this.checkStore,
       authoredStore: this.authoredStore,
-      isApproved: this.isApproved,
+      isApproved,
       toolNames: this.toolNames,
       attended: this.attended,
       sessionLifted: this.sessionLifted,
@@ -143,6 +144,24 @@ export class SkillSet {
     this.refusedFiles = computed.refusedFiles;
     this.runtimeWarnings = computed.runtimeWarnings;
     this.close();
+  }
+
+  private recompute(): void {
+    this.applyStatuses(this.isApproved);
+  }
+
+  private statusDependsOnStore(skill: Skill): boolean {
+    if (skill.layer === "project" && !skill.textOnly) return true;
+    return this.settingsStore.get(skillKeyOf(skill)) !== null;
+  }
+
+  private refreshStatusFor(name: string): void {
+    const previous = this.statusByName;
+    this.applyStatuses((skill) => {
+      if (skill.name === name) return this.isApproved(skill);
+      const status = previous.get(skill.name);
+      return status !== undefined && status.state !== "needs-approval";
+    });
   }
 
   hasSkillTool(): boolean {
@@ -274,6 +293,16 @@ export class SkillSet {
 
   refusedFile(abs: string): string | null {
     const canonical = norm(safeCanonicalAbs(resolve(abs)));
+    const names = new Set<string>();
+    for (const skill of this.skills) {
+      if (norm(canonicalSkillFile(skill.dir)) === canonical && this.statusDependsOnStore(skill)) names.add(skill.name);
+    }
+    for (const hidden of this.shadowedSkills) {
+      if (norm(canonicalSkillFile(hidden.dir)) !== canonical) continue;
+      const owner = hidden.copyOf !== undefined ? this.byName.get(hidden.copyOf) : undefined;
+      if (owner && this.statusDependsOnStore(owner)) names.add(owner.name);
+    }
+    for (const name of names) this.refreshStatusFor(name);
     return this.refusedFiles.get(canonical) ?? null;
   }
 
@@ -301,24 +330,34 @@ export class SkillSet {
     who: SkillOpenWho = "model",
     opts?: { maxTokens?: number; originalWho?: SkillOpenWho },
   ): SkillOpenResult {
-    const skill = this.byName.get(name);
+    let skill = this.byName.get(name);
     if (!skill) return { ok: false, reason: `unknown skill "${name}"` };
     if (skill.layer === "project" && !this.isProjectTrusted()) {
       this.refresh();
       return { ok: false, reason: "project folder is not trusted" };
     }
+    if (this.statusDependsOnStore(skill)) {
+      this.refreshStatusFor(name);
+      skill = this.byName.get(name) ?? skill;
+    }
     const status = this.statusByName.get(name)!;
     const lifted = status.lifted;
+    let freshResult: ReturnType<typeof readSkillFresh> | undefined;
+    const fresh = () => (freshResult ??= readSkillFresh(skill));
+    const refuseStatus = (): SkillOpenResult => ({
+      ok: false,
+      reason: status.reason ?? `skill "${name}" is not available`,
+      ...(status.winner ? { winner: status.winner } : {}),
+    });
 
     if (!lifted && !status.usable) {
       if (status.state === "pair-conflict" && who === "user") {
         // Off automatic use only; a person can still call it directly.
+      } else if (status.state === "needs-approval" && skill.layer === "project") {
+        const peek = fresh();
+        if ("warning" in peek || peek.skill.hash === skill.hash) return refuseStatus();
       } else {
-        return {
-          ok: false,
-          reason: status.reason ?? `skill "${name}" is not available`,
-          ...(status.winner ? { winner: status.winner } : {}),
-        };
+        return refuseStatus();
       }
     }
     const manualAllowed = who === "user" || (who === "compaction" && opts?.originalWho === "user") || lifted;
@@ -326,12 +365,12 @@ export class SkillSet {
       return { ok: false, reason: `skill "${name}" can only be called by the user` };
     }
 
-    const fresh = readSkillFresh(skill);
-    if ("warning" in fresh) {
-      return { ok: false, reason: `skill "${name}" could not be read: ${fresh.warning.message}`, warning: fresh.warning };
+    const freshRead = fresh();
+    if ("warning" in freshRead) {
+      return { ok: false, reason: `skill "${name}" could not be read: ${freshRead.warning.message}`, warning: freshRead.warning };
     }
 
-    const active = fresh.skill;
+    const active = freshRead.skill;
     let noticeWarning: SkillWarning | undefined;
     if (active.hash !== skill.hash) {
       const idx = this.skills.indexOf(skill);
